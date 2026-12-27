@@ -37,41 +37,59 @@ enum KeychainStore {
 final class Credentials: ObservableObject {
     @Published var appId: String = KeychainStore.get("appId") ?? ""
     @Published var privateKey: String = KeychainStore.get("privateKey") ?? ""
-    @Published var appSecret: String = KeychainStore.get("appSecret") ?? ""
     @Published var accessToken: String = KeychainStore.get("accessToken") ?? ""
-    @Published var nickname: String = KeychainStore.get("nickname") ?? ""
+    @Published var refreshToken: String = KeychainStore.get("refreshToken") ?? ""
+    @Published var tokenExpireTime: String = KeychainStore.get("tokenExpireTime") ?? ""
+
+    init() {
+        // 旧版本存过、现已不用的字段清掉，避免留无用凭证。
+        KeychainStore.set(nil, for: "appSecret")
+        KeychainStore.set(nil, for: "nickname")
+    }
 
     var hasCredentials: Bool {
         !appId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !privateKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    var isLoggedIn: Bool { !accessToken.isEmpty }
 
-    func save(appId: String, privateKey: String, appSecret: String) {
+    // expireTime 格式以服务端为准；只有能明确解析成过去的时间戳才判过期，
+    // 解析不了就按未过期处理，过期与否最终由服务端返回决定。
+    var isTokenExpired: Bool {
+        guard !accessToken.isEmpty, let value = Double(tokenExpireTime), value > 0 else { return false }
+        let seconds = value > 1_000_000_000_000 ? value / 1000 : value
+        guard seconds > 1_577_836_800, seconds < 4_102_444_800 else { return false }
+        return Date().timeIntervalSince1970 > seconds
+    }
+    var isLoggedIn: Bool { !accessToken.isEmpty && !isTokenExpired }
+    var hasExpiredSession: Bool { !accessToken.isEmpty && isTokenExpired }
+
+    func save(appId: String, privateKey: String) {
         self.appId = appId.trimmingCharacters(in: .whitespacesAndNewlines)
         self.privateKey = privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.appSecret = appSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         KeychainStore.set(self.appId, for: "appId")
         KeychainStore.set(self.privateKey, for: "privateKey")
-        KeychainStore.set(self.appSecret, for: "appSecret")
     }
 
     func clearCredentials() {
-        save(appId: "", privateKey: "", appSecret: "")
+        save(appId: "", privateKey: "")
         logout()
     }
 
-    func setSession(token: String, nickname: String) {
+    func setSession(token: String, refreshToken: String, expireTime: String) {
         accessToken = token
-        self.nickname = nickname
+        self.refreshToken = refreshToken
+        tokenExpireTime = expireTime
         KeychainStore.set(token, for: "accessToken")
-        KeychainStore.set(nickname, for: "nickname")
+        KeychainStore.set(refreshToken, for: "refreshToken")
+        KeychainStore.set(expireTime, for: "tokenExpireTime")
     }
 
     func logout() {
         accessToken = ""
-        nickname = ""
+        refreshToken = ""
+        tokenExpireTime = ""
         KeychainStore.set(nil, for: "accessToken")
-        KeychainStore.set(nil, for: "nickname")
+        KeychainStore.set(nil, for: "refreshToken")
+        KeychainStore.set(nil, for: "tokenExpireTime")
     }
 }

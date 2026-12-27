@@ -1,46 +1,60 @@
 import Foundation
 import UIKit
 
-// 官方开放平台客户端。公共参数形态已核实：
-// appId、signType=RSA_SHA256、timestamp、device(JSON)、bizContent(JSON)、accessToken。
+// 官方开放平台客户端。公共参数已核实：
+// appId、sign、signType=RSA_SHA256、timestamp（毫秒）、
+// accessToken（需用户态时）、bizContent（业务 JSON 字符串）、device（设备 JSON 字符串）。
 @MainActor
 final class APIClient: ObservableObject {
     let credentials: Credentials
+    private var anonymousToken = ""
+    private var anonymousTokenValidUntil: Date?
 
     init(credentials: Credentials) {
         self.credentials = credentials
     }
 
+    // device 取值隔离在一处：个人应用专属取值文档未写，先填 iOS 合理值，
+    // 待实测；服务端若报 device 相关错误，只改这里。
+    private var deviceJSON: String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let model = withUnsafePointer(to: &systemInfo.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
+        }
+        let device: [String: Any] = [
+            "deviceType": "phone",
+            "os": "iOS",
+            "osVer": UIDevice.current.systemVersion,
+            "appVer": "0.1.0",
+            "model": model.isEmpty ? UIDevice.current.model : model,
+            "brand": "Apple",
+            "channel": "hao",
+            "deviceId": UIDevice.current.identifierForVendor?.uuidString ?? "unknown"
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: device, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
     // MARK: - 基础请求
 
-    func request(path: String, biz: [String: Any]) async throws -> Any {
+    // accessToken 传 nil 用实名登录 token（没登录就不带）；
+    // 传空字符串明确不带；传非空值用它覆盖（如匿名 token）。
+    func request(path: String, biz: [String: Any], accessToken: String? = nil) async throws -> Any {
         guard credentials.hasCredentials else {
             throw APIError(message: "还没有填写开放平台凭证，请先到设置里填写 AppID 和 PrivateKey。")
         }
         let bizData = try JSONSerialization.data(withJSONObject: biz, options: [.sortedKeys])
-        let device: [String: Any] = [
-            "deviceType": "ios",
-            "os": "ios",
-            "osVer": UIDevice.current.systemVersion,
-            "appVer": "0.1.0",
-            "model": UIDevice.current.model,
-            "brand": "Apple",
-            "channel": "appstore",
-            "deviceId": UIDevice.current.identifierForVendor?.uuidString ?? "unknown"
-        ]
-        let deviceData = try JSONSerialization.data(withJSONObject: device, options: [.sortedKeys])
         var params: [String: String] = [
             "appId": credentials.appId,
             "signType": "RSA_SHA256",
             "timestamp": String(Int64(Date().timeIntervalSince1970 * 1000)),
-            "device": String(data: deviceData, encoding: .utf8) ?? "{}",
+            "device": deviceJSON,
             "bizContent": String(data: bizData, encoding: .utf8) ?? "{}"
         ]
-        if !credentials.accessToken.isEmpty {
-            params["accessToken"] = credentials.accessToken
-        }
-        if !credentials.appSecret.isEmpty {
-            params["appSecret"] = credentials.appSecret
+        let token = accessToken ?? (credentials.isLoggedIn ? credentials.accessToken : "")
+        if !token.isEmpty {
+            params["accessToken"] = token
         }
         params["sign"] = try Signer.sign(params: params, privateKeyPEM: credentials.privateKey)
 
@@ -63,72 +77,142 @@ final class APIClient: ObservableObject {
             let code = Self.int(dict["code"])
             if code != 0 && code != 200 {
                 let msg = Self.string(dict["message"]) ?? Self.string(dict["msg"]) ?? "未知错误"
-                throw APIError(message: "服务端返回错误（code \(code)）：\(msg)")
+                if [-444, -445, -446].contains(code) {
+                    throw APIError(message: "调用太频繁或今日额度已用完（个人应用约 5000 次/天），稍后再试。服务端信息（code \(code)）：\(msg)", code: code)
+                }
+                throw APIError(message: "服务端返回错误（code \(code)）：\(msg)", code: code)
             }
             return dict["data"] ?? dict
         }
         return json
     }
 
+    // MARK: - 匿名登录
+
+    struct TokenInfo {
+        let accessToken: String
+        let refreshToken: String
+        let expireTime: String
+    }
+
+    static func parseTokenInfo(_ data: Any) -> TokenInfo? {
+        guard let dict = data as? [String: Any],
+              let tokenDict = dict["accessToken"] as? [String: Any],
+              let token = string(tokenDict["accessToken"]), !token.isEmpty else { return nil }
+        return TokenInfo(
+            accessToken: token,
+            refreshToken: string(tokenDict["refreshToken"]) ?? "",
+            expireTime: string(tokenDict["expireTime"]) ?? ""
+        )
+    }
+
+    func anonymousLogin() async throws -> TokenInfo {
+        let data = try await request(path: APIEndpoints.anonymousLogin, biz: [:], accessToken: "")
+        guard let info = Self.parseTokenInfo(data) else {
+            throw APIError(message: "匿名登录没有返回 accessToken，凭证或签名可能有问题。")
+        }
+        anonymousToken = info.accessToken
+        if let value = Double(info.expireTime), value > 0 {
+            let seconds = value > 1_000_000_000_000 ? value / 1000 : value
+            if seconds > 1_577_836_800, seconds < 4_102_444_800 {
+                anonymousTokenValidUntil = Date(timeIntervalSince1970: seconds - 60)
+            } else {
+                anonymousTokenValidUntil = Date().addingTimeInterval(30 * 60)
+            }
+        } else {
+            anonymousTokenValidUntil = Date().addingTimeInterval(30 * 60)
+        }
+        return info
+    }
+
+    func ensureAnonymousToken(forceRefresh: Bool = false) async throws -> String {
+        if !forceRefresh, !anonymousToken.isEmpty,
+           let until = anonymousTokenValidUntil, until > Date() {
+            return anonymousToken
+        }
+        return try await anonymousLogin().accessToken
+    }
+
+    // 未登录时先自动匿名登录再请求；已登录用实名 token。
+    // 匿名 token 失效（400/401/403）时刷新一次重试。
+    func requestAnonymousOrUser(path: String, biz: [String: Any]) async throws -> Any {
+        if credentials.isLoggedIn {
+            return try await request(path: path, biz: biz)
+        }
+        let token = try await ensureAnonymousToken()
+        do {
+            return try await request(path: path, biz: biz, accessToken: token)
+        } catch let error as APIError where [400, 401, 403].contains(error.code ?? 0) {
+            let fresh = try await ensureAnonymousToken(forceRefresh: true)
+            return try await request(path: path, biz: biz, accessToken: fresh)
+        }
+    }
+
+    func requireLogin() throws {
+        if credentials.hasExpiredSession {
+            throw APIError(message: "登录已过期，请重新扫码登录。")
+        }
+        guard credentials.isLoggedIn else {
+            throw APIError(message: "这个功能需要先扫码登录网易云账号。")
+        }
+    }
+
     // MARK: - 业务接口
 
+    // 用匿名登录验证签名与凭证：成功说明服务端接受了这套凭证。
     func testConnection() async throws -> String {
-        let data = try await request(path: APIEndpoints.searchSong, biz: [
-            "keyword": "周杰伦", "limit": 1, "offset": 0
-        ])
-        let songs = Self.parseSongs(data)
-        if songs.isEmpty {
-            return "请求已到达服务端并返回，但没有解析到歌曲。凭证可能可用，搜索接口路径或返回结构待核对。"
-        }
-        return "连接成功，搜索接口返回了歌曲数据。"
+        _ = try await anonymousLogin()
+        return "连接成功：签名和凭证已被服务端接受（匿名登录成功）。搜索等功能可以直接用，每日推荐和我的歌单需要再扫码登录。"
     }
 
     func searchSongs(keyword: String) async throws -> [Song] {
-        let data = try await request(path: APIEndpoints.searchSong, biz: [
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.searchSong, biz: [
             "keyword": keyword, "limit": 30, "offset": 0
         ])
         return Self.parseSongs(data)
     }
 
     func searchPlaylists(keyword: String) async throws -> [Playlist] {
-        let data = try await request(path: APIEndpoints.searchPlaylist, biz: [
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.searchPlaylist, biz: [
             "keyword": keyword, "limit": 30, "offset": 0
         ])
         return Self.parsePlaylists(data)
     }
 
     func searchAlbums(keyword: String) async throws -> [Album] {
-        let data = try await request(path: APIEndpoints.searchAlbum, biz: [
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.searchAlbum, biz: [
             "keyword": keyword, "limit": 30, "offset": 0
         ])
         return Self.parseAlbums(data)
     }
 
     func dailyRecommend() async throws -> [Song] {
+        try requireLogin()
         let data = try await request(path: APIEndpoints.dailyRecommend, biz: ["limit": 30])
         return Self.parseSongs(data)
     }
 
     func recommendPlaylists() async throws -> [Playlist] {
-        let data = try await request(path: APIEndpoints.recommendPlaylist, biz: ["limit": 20])
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.recommendPlaylist, biz: ["limit": 20])
         return Self.parsePlaylists(data)
     }
 
     func playlistSongs(_ playlist: Playlist) async throws -> [Song] {
-        let data = try await request(path: APIEndpoints.playlistSongs, biz: [
-            "playlistId": playlist.id, "limit": 200, "offset": 0
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.playlistSongs, biz: [
+            "id": playlist.id, "limit": 200, "offset": 0
         ])
         return Self.parseSongs(data)
     }
 
     func albumSongs(_ album: Album) async throws -> [Song] {
-        let data = try await request(path: APIEndpoints.albumSongs, biz: [
-            "albumId": album.id, "limit": 200, "offset": 0
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.albumSongs, biz: [
+            "id": album.id, "limit": 200, "offset": 0
         ])
         return Self.parseSongs(data)
     }
 
     func myPlaylists() async throws -> [Playlist] {
+        try requireLogin()
         async let created = request(path: APIEndpoints.myCreatedPlaylists, biz: ["limit": 100, "offset": 0])
         async let collected = request(path: APIEndpoints.myCollectedPlaylists, biz: ["limit": 100, "offset": 0])
         var result: [Playlist] = []
@@ -143,10 +227,16 @@ final class APIClient: ObservableObject {
     }
 
     func playURL(song: Song) async throws -> URL {
-        let data = try await request(path: APIEndpoints.playURL, biz: [
-            "songId": song.id, "level": "exhigh"
+        // level 取值未核实，先不传，拿官方默认档，不虚标音质。
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.playURL, biz: [
+            "id": song.id
         ])
-        if let urlString = Self.findFirstString(data, keys: ["url", "playUrl", "audioUrl"]),
+        if let dict = data as? [String: Any],
+           let urlString = Self.string(dict["url"]), !urlString.isEmpty,
+           let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true {
+            return url
+        }
+        if let urlString = Self.findFirstString(data, keys: ["url"]),
            let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true {
             return url
         }
@@ -154,59 +244,80 @@ final class APIClient: ObservableObject {
     }
 
     func lyric(song: Song) async throws -> [LyricLine] {
-        let data = try await request(path: APIEndpoints.lyric, biz: ["songId": song.id])
-        guard let text = Self.findFirstString(data, keys: ["lyric", "txtLyric"]) else {
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.lyric, biz: ["id": song.id])
+        // 优先原文歌词 lrc.lyric，翻译 tlyric 不当原文用。
+        if let dict = data as? [String: Any],
+           let lrc = dict["lrc"] as? [String: Any],
+           let text = Self.string(lrc["lyric"]), !text.isEmpty {
+            return Self.parseLRC(text)
+        }
+        guard let text = Self.findFirstString(data, keys: ["lyric"]) else {
             return []
         }
         return Self.parseLRC(text)
     }
 
     // MARK: - 扫码登录
+    // 流程：匿名登录拿 token → 带匿名 token 取二维码 → 带匿名 token 轮询
+    // （实名 token 轮询会报 code 400）→ status 803 存实名 accessToken 与 refreshToken。
+    // 二维码 5 分钟有效、只能扫一次。
 
     struct QRSession {
         let key: String
         let content: String
+        let anonymousToken: String
     }
 
     func createQRCode() async throws -> QRSession {
-        let data = try await request(path: APIEndpoints.qrCode, biz: [:])
-        let content = Self.findFirstString(data, keys: ["qrContent", "qrUrl", "url", "content", "qrcode"])
-        let key = Self.findFirstString(data, keys: ["key", "qrKey", "unikey", "token", "identifier"])
-        guard let content, !content.isEmpty else {
-            throw APIError(message: "服务端没有返回二维码内容，扫码登录接口路径待核对。")
+        let token = try await ensureAnonymousToken()
+        let data = try await request(
+            path: APIEndpoints.qrCode,
+            biz: ["clientId": credentials.appId],
+            accessToken: token
+        )
+        guard let dict = data as? [String: Any],
+              let content = Self.string(dict["qrCodeUrl"]), !content.isEmpty,
+              let key = Self.string(dict["key"]), !key.isEmpty else {
+            throw APIError(message: "服务端没有返回二维码（qrCodeUrl/key），请稍后重试。")
         }
-        return QRSession(key: key ?? content, content: content)
+        return QRSession(key: key, content: content, anonymousToken: token)
     }
 
     enum QRStatus {
         case waiting(String)
-        case success(token: String, nickname: String)
+        case success(token: String, refreshToken: String, expireTime: String)
         case expired
     }
 
-    func pollQRCode(key: String) async throws -> QRStatus {
-        let data = try await request(path: APIEndpoints.qrStatus, biz: ["key": key])
-        if let token = Self.findFirstString(data, keys: ["accessToken", "token"]), !token.isEmpty {
-            let nickname = Self.findFirstString(data, keys: ["nickname", "userName", "name"]) ?? ""
-            return .success(token: token, nickname: nickname)
+    func pollQRCode(session: QRSession) async throws -> QRStatus {
+        let data = try await request(
+            path: APIEndpoints.qrStatus,
+            biz: ["key": session.key, "clientId": credentials.appId],
+            accessToken: session.anonymousToken
+        )
+        guard let dict = data as? [String: Any] else {
+            return .waiting("请用网易云音乐 App 扫码登录")
         }
-        let statusText = (Self.findFirstString(data, keys: ["status", "state", "message", "msg"]) ?? "").lowercased()
-        let code = Self.findFirstInt(data, keys: ["status", "code", "state"])
-        if statusText.contains("expire") || statusText.contains("过期") || code == 800 {
+        let status = Self.int(dict["status"])
+        switch status {
+        case 803:
+            guard let info = Self.parseTokenInfo(data) else {
+                throw APIError(message: "登录成功但服务端没有返回 accessToken，请重新扫码。")
+            }
+            return .success(token: info.accessToken, refreshToken: info.refreshToken, expireTime: info.expireTime)
+        case 800:
             return .expired
-        }
-        if statusText.contains("scan") || statusText.contains("已扫") || code == 802 {
+        case 802:
             return .waiting("已扫码，请在网易云音乐 App 里确认登录")
+        case 801:
+            return .waiting("请用网易云音乐 App 扫码登录")
+        default:
+            let msg = Self.string(dict["msg"]) ?? Self.string(dict["message"]) ?? ""
+            return .waiting(msg.isEmpty ? "请用网易云音乐 App 扫码登录" : msg)
         }
-        return .waiting("请用网易云音乐 App 扫码登录")
     }
 
-    func userNickname() async throws -> String {
-        let data = try await request(path: APIEndpoints.userInfo, biz: [:])
-        return Self.findFirstString(data, keys: ["nickname", "userName", "name"]) ?? ""
-    }
-
-    // MARK: - 灵活解析（返回结构待凭证实测后收紧）
+    // MARK: - 解析（字段名按官方文档，结构细节待实测后收紧）
 
     static func string(_ value: Any?) -> String? {
         if let s = value as? String { return s }
@@ -218,6 +329,25 @@ final class APIClient: ObservableObject {
         if let n = value as? NSNumber { return n.intValue }
         if let s = value as? String { return Int(s) ?? 0 }
         return 0
+    }
+
+    static func boolValue(_ value: Any?) -> Bool? {
+        if let b = value as? Bool { return b }
+        if let n = value as? NSNumber { return n.boolValue }
+        if let s = value as? String {
+            if s == "true" || s == "1" { return true }
+            if s == "false" || s == "0" { return false }
+        }
+        return nil
+    }
+
+    // id 字段就是加密 id；如另有 encryptedId/originalId 单独字段则保留对应关系。
+    static func encryptedAndOriginal(_ dict: [String: Any]) -> (String, String) {
+        let id = string(dict["id"]) ?? ""
+        if let encrypted = string(dict["encryptedId"]), !encrypted.isEmpty {
+            return (encrypted, string(dict["originalId"]) ?? id)
+        }
+        return (id, string(dict["originalId"]) ?? "")
     }
 
     static func collectDicts(_ value: Any, into: inout [[String: Any]], depth: Int = 0) {
@@ -266,15 +396,14 @@ final class APIClient: ObservableObject {
         for dict in dicts {
             guard let name = string(dict["name"]) ?? string(dict["songName"]) ?? string(dict["title"]),
                   !name.isEmpty else { continue }
-            let encrypted = string(dict["encryptedId"]) ?? string(dict["songId"]) ?? ""
-            let original = string(dict["originalId"]) ?? string(dict["id"]) ?? ""
+            let (encrypted, original) = encryptedAndOriginal(dict)
             // 歌曲对象应带歌手或专辑或时长，避免把歌单/专辑对象误认成歌曲。
             let artists = artistText(dict)
             let albumDict = dict["album"] as? [String: Any] ?? dict["al"] as? [String: Any]
             let duration = int(dict["duration"] ?? dict["dt"] ?? dict["durationMs"])
             guard !artists.isEmpty || albumDict != nil || duration > 0 else { continue }
             guard !encrypted.isEmpty || !original.isEmpty else { continue }
-            let visible = (dict["visible"] as? Bool) ?? true
+            let visible = boolValue(dict["visible"]) ?? true
             let song = Song(
                 encryptedId: encrypted,
                 originalId: original,
@@ -298,8 +427,7 @@ final class APIClient: ObservableObject {
         for dict in dicts {
             guard let name = string(dict["name"]) ?? string(dict["playlistName"]) ?? string(dict["title"]),
                   !name.isEmpty else { continue }
-            let encrypted = string(dict["encryptedId"]) ?? string(dict["playlistId"]) ?? ""
-            let original = string(dict["originalId"]) ?? string(dict["id"]) ?? ""
+            let (encrypted, original) = encryptedAndOriginal(dict)
             let count = int(dict["trackCount"] ?? dict["songCount"] ?? dict["count"])
             let cover = coverText(dict)
             guard count > 0 || !cover.isEmpty else { continue }
@@ -328,8 +456,7 @@ final class APIClient: ObservableObject {
         for dict in dicts {
             guard let name = string(dict["name"]) ?? string(dict["albumName"]) ?? string(dict["title"]),
                   !name.isEmpty else { continue }
-            let encrypted = string(dict["encryptedId"]) ?? string(dict["albumId"]) ?? ""
-            let original = string(dict["originalId"]) ?? string(dict["id"]) ?? ""
+            let (encrypted, original) = encryptedAndOriginal(dict)
             let artists = artistText(dict)
             let count = int(dict["size"] ?? dict["trackCount"] ?? dict["songCount"])
             guard !artists.isEmpty, count > 0 || !coverText(dict).isEmpty else { continue }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CoreImage.CIFilterBuiltins
 
 struct CredentialFormView: View {
@@ -6,7 +7,6 @@ struct CredentialFormView: View {
     @EnvironmentObject var credentials: Credentials
     @State private var appId = ""
     @State private var privateKey = ""
-    @State private var appSecret = ""
     @State private var testing = false
     @State private var resultText: String?
     @State private var resultIsError = false
@@ -14,29 +14,33 @@ struct CredentialFormView: View {
     var body: some View {
         Form {
             Section {
-                Text("先去网易云音乐开放平台个人入驻，审核通过后在控制台拿到 AppID 和 PrivateKey，填到这里。凭证只存在这台手机的 Keychain 里。")
+                Text("在开放平台控制台的应用详情里取 AppID 和 PrivateKey，填到这里。凭证只存在这台手机的 Keychain 里。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Link("打开开放平台", destination: URL(string: "https://developer.music.163.com/st/developer")!)
+                Link("打开开放平台控制台", destination: URL(string: "https://developer.music.163.com/st/developer/controlCenter/appManage")!)
                     .frame(minHeight: 44)
-                Link("个人入驻申请", destination: URL(string: "https://developer.music.163.com/st/developer/apply/account?type=INDIVIDUAL")!)
+                Link("打开开放平台", destination: URL(string: "https://developer.music.163.com/st/developer")!)
                     .frame(minHeight: 44)
                 Link("入驻指南", destination: URL(string: "https://developer.music.163.com/st/developer/document?docId=9504d35aa41a47c6ac9830b2dbf48f94")!)
                     .frame(minHeight: 44)
             }
             Section("凭证") {
-                TextField("AppID", text: $appId)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .frame(minHeight: 44)
-                SecureField("PrivateKey（完整粘贴）", text: $privateKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .frame(minHeight: 44)
-                SecureField("AppSecret（可选）", text: $appSecret)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .frame(minHeight: 44)
+                HStack(spacing: 12) {
+                    TextField("AppID", text: $appId)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("粘贴") { paste(into: $appId) }
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .frame(minHeight: 44)
+                HStack(spacing: 12) {
+                    SecureField("PrivateKey（完整粘贴）", text: $privateKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("粘贴") { paste(into: $privateKey) }
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .frame(minHeight: 44)
             }
             Section {
                 Button {
@@ -71,7 +75,6 @@ struct CredentialFormView: View {
                         credentials.clearCredentials()
                         appId = ""
                         privateKey = ""
-                        appSecret = ""
                         resultText = "凭证已清除，登录状态也已退出。"
                         resultIsError = false
                     } label: {
@@ -85,12 +88,17 @@ struct CredentialFormView: View {
         .onAppear {
             appId = credentials.appId
             privateKey = credentials.privateKey
-            appSecret = credentials.appSecret
+        }
+    }
+
+    private func paste(into binding: Binding<String>) {
+        if let text = UIPasteboard.general.string {
+            binding.wrappedValue = text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
     private func save() {
-        credentials.save(appId: appId, privateKey: privateKey, appSecret: appSecret)
+        credentials.save(appId: appId, privateKey: privateKey)
         resultText = "已保存到 Keychain。"
         resultIsError = false
     }
@@ -182,15 +190,15 @@ struct QRLoginView: View {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     if Task.isCancelled { return }
                     do {
-                        switch try await api.pollQRCode(key: session.key) {
+                        switch try await api.pollQRCode(session: session) {
                         case .waiting(let text):
                             statusText = text
                         case .expired:
                             errorText = "二维码已过期，请重新生成。"
                             statusText = "二维码已过期"
                             return
-                        case .success(let token, let nickname):
-                            credentials.setSession(token: token, nickname: nickname)
+                        case .success(let token, let refreshToken, let expireTime):
+                            credentials.setSession(token: token, refreshToken: refreshToken, expireTime: expireTime)
                             statusText = "登录成功"
                             dismiss()
                             return
@@ -234,7 +242,7 @@ struct SettingsView: View {
                         HStack {
                             Image(systemName: "person.crop.circle.fill")
                                 .foregroundStyle(Color.accentColor)
-                            Text(credentials.nickname.isEmpty ? "已登录" : credentials.nickname)
+                            Text("网易云账号")
                             Spacer()
                             Text("已登录").foregroundStyle(.secondary)
                         }
@@ -252,7 +260,7 @@ struct SettingsView: View {
                                 Image(systemName: "qrcode")
                                 Text("扫码登录")
                                 Spacer()
-                                Text("未登录").foregroundStyle(.secondary)
+                                Text(credentials.hasExpiredSession ? "登录已过期" : "未登录").foregroundStyle(.secondary)
                             }
                             .frame(minHeight: 44)
                         }

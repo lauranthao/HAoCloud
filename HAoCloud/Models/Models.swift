@@ -66,5 +66,6 @@ enum PlayMode: String, CaseIterable {
 
 struct APIError: LocalizedError {
     let message: String
+    var code: Int? = nil
     var errorDescription: String? { message }
 }

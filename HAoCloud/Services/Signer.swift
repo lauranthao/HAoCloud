@@ -2,12 +2,13 @@ import Foundation
 import Security
 
 // RSA_SHA256 签名器，隔离在一处。
-// 拼串规则（参数按 key 升序、key=value 以 & 连接、排除 sign 本身）
-// 未经官方文档原文核实，待凭证实测；如服务端报签名错误，只改这里。
+// 已核实拼串规则：参与参数按名 ASCII 字典序，key=value 以 & 连接，
+// bizContent/device 以 JSON 字符串原样参与，空值参数与 sign 本身不参与，
+// UTF-8 后用私钥做 RSA_SHA256 PKCS#1 v1.5 签名，结果 Base64 放 sign。
 enum Signer {
     static func sign(params: [String: String], privateKeyPEM: String) throws -> String {
         let content = params.keys.sorted()
-            .filter { $0 != "sign" }
+            .filter { $0 != "sign" && !(params[$0] ?? "").isEmpty }
             .map { "\($0)=\(params[$0] ?? "")" }
             .joined(separator: "&")
         let key = try makePrivateKey(from: privateKeyPEM)
