@@ -479,7 +479,6 @@ final class APIClient: ObservableObject {
             let artists = artistText(dict)
             let albumDict = dict["album"] as? [String: Any] ?? dict["al"] as? [String: Any]
             let duration = int(dict["duration"] ?? dict["dt"] ?? dict["durationMs"] ?? dict["playTime"] ?? dict["length"])
-            guard !artists.isEmpty || albumDict != nil || duration > 0 else { continue }
             guard !encrypted.isEmpty || !original.isEmpty else { continue }
             let visible = boolValue(dict["visible"]) ?? true
             let song = Song(
@@ -508,9 +507,8 @@ final class APIClient: ObservableObject {
             let (encrypted, original) = encryptedAndOriginal(dict)
             let count = int(dict["trackCount"] ?? dict["songCount"] ?? dict["count"] ?? dict["total"] ?? dict["musicCount"])
             let cover = coverText(dict)
-            guard count > 0 || !cover.isEmpty else { continue }
-            // 带歌手字段的是歌曲，不是歌单。
-            guard artistText(dict).isEmpty else { continue }
+            // 带时长的多半是歌曲，不是歌单。
+            guard int(dict["duration"] ?? dict["dt"]) == 0 else { continue }
             let playlist = Playlist(
                 encryptedId: encrypted,
                 originalId: original,
@@ -537,7 +535,6 @@ final class APIClient: ObservableObject {
             let (encrypted, original) = encryptedAndOriginal(dict)
             let artists = artistText(dict)
             let count = int(dict["size"] ?? dict["trackCount"] ?? dict["songCount"] ?? dict["total"] ?? dict["musicCount"])
-            guard !artists.isEmpty, count > 0 || !coverText(dict).isEmpty else { continue }
             // 带时长的多半是歌曲。
             guard int(dict["duration"] ?? dict["dt"]) == 0 else { continue }
             let album = Album(
@@ -599,5 +596,24 @@ final class APIClient: ObservableObject {
             }
         }
         return lines.sorted { $0.time < $1.time }
+    }
+}
+
+extension APIClient {
+    // 一键诊断：逐个接口跑一遍，回报条数或服务端错误原文（不含凭证和 token 值）。
+    func runDiagnostics() async -> [(String, String)] {
+        var results: [(String, String)] = []
+        func check(_ name: String, _ work: () async throws -> String) async {
+            do { results.append((name, "✓ " + (try await work()))) }
+            catch { results.append((name, "✗ " + error.localizedDescription)) }
+        }
+        await check("匿名登录") { _ = try await self.anonymousLogin(); return "成功" }
+        await check("搜索歌曲") { "返回 \(try await self.searchSongs(keyword: "周杰伦").count) 首" }
+        await check("搜索歌单") { "返回 \(try await self.searchPlaylists(keyword: "周杰伦").count) 个" }
+        await check("搜索专辑") { "返回 \(try await self.searchAlbums(keyword: "周杰伦").count) 张" }
+        await check("推荐歌单") { "返回 \(try await self.recommendPlaylists().count) 个" }
+        await check("每日推荐") { "返回 \(try await self.dailyRecommend().count) 首" }
+        await check("我的歌单") { "返回 \(try await self.myPlaylists().count) 个" }
+        return results
     }
 }

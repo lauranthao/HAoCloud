@@ -287,9 +287,20 @@ struct SettingsView: View {
                         .frame(minHeight: 44)
                     }
                 }
+                Section("诊断") {
+                    NavigationLink {
+                        DiagnosticsView()
+                    } label: {
+                        HStack {
+                            Image(systemName: "stethoscope")
+                            Text("接口诊断")
+                        }
+                        .frame(minHeight: 44)
+                    }
+                }
                 Section("关于") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("HAo 云音 0.1.0（build 1）")
+                        Text("HAo 云音 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")（build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")）")
                             .font(.subheadline.weight(.medium))
                         Text("接入网易云音乐官方开放平台，只播官方接口按你的账号权益返回的歌曲。个人应用有每日调用额度（约 5000 次/天）；部分歌曲官方标记 visible=false 不可播，SVIP 也一样，App 会明确标注并跳过。")
                             .font(.footnote)
@@ -365,5 +376,50 @@ struct OnboardingView: View {
                 Text(text).font(.subheadline).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+struct DiagnosticsView: View {
+    @EnvironmentObject var api: APIClient
+    @State private var results: [(String, String)] = []
+    @State private var running = false
+
+    var body: some View {
+        List {
+            Section {
+                Button {
+                    running = true
+                    Task {
+                        results = await api.runDiagnostics()
+                        running = false
+                    }
+                } label: {
+                    HStack {
+                        if running { ProgressView() }
+                        Text(running ? "正在逐个检查接口" : "一键检查全部接口")
+                    }
+                    .frame(minHeight: 44)
+                }
+                .disabled(running)
+            } footer: {
+                Text("逐个调用官方接口，显示返回条数或服务端错误。结果不含凭证和登录信息。")
+            }
+            if !results.isEmpty {
+                Section("结果") {
+                    ForEach(results, id: \.0) { name, detail in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(name).font(.subheadline.weight(.medium))
+                            Text(detail)
+                                .font(.footnote)
+                                .foregroundStyle(detail.hasPrefix("✓") ? Color.green : Color.red)
+                                .textSelection(.enabled)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .navigationTitle("接口诊断")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
