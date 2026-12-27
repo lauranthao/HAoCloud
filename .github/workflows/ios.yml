@@ -1,0 +1,48 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project HAoCloud.xcodeproj \
+            -scheme HAoCloud \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+      - name: Package IPA
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          app = "build/Build/Products/Release-iphoneos/HAoCloud.app"
+          out = "HAoCloud-0.1.0-build1.ipa"
+          files = []
+          for base, dirs, names in os.walk(app):
+              for name in names:
+                  full = os.path.join(base, name)
+                  arc = "Payload/" + os.path.relpath(full, os.path.dirname(app))
+                  files.append((full, arc))
+          files.sort(key=lambda item: item[1])
+          info = [item for item in files if item[1] == "Payload/HAoCloud.app/Info.plist"]
+          rest = [item for item in files if item[1] != "Payload/HAoCloud.app/Info.plist"]
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+              zf.writestr("Payload/", "")
+              zf.writestr("Payload/HAoCloud.app/", "")
+              for full, arc in info + rest:
+                  zf.write(full, arc)
+          print(out, os.path.getsize(out))
+          PY
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: HAoCloud-0.1.0-build1
+          path: HAoCloud-0.1.0-build1.ipa
