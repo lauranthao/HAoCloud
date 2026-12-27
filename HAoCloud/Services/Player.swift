@@ -15,6 +15,7 @@ final class Player: ObservableObject {
     @Published var lyrics: [LyricLine] = []
     @Published var notice: String?
     @Published var skippedInvisibleCount = 0
+    @Published var volume: Float = 1
 
     private let api: APIClient
     private var avPlayer: AVPlayer?
@@ -98,6 +99,7 @@ final class Player: ObservableObject {
             avPlayer.replaceCurrentItem(with: item)
         } else {
             avPlayer = AVPlayer(playerItem: item)
+            avPlayer?.volume = volume
         }
         guard let avPlayer else { return }
         timeObserver = avPlayer.addPeriodicTimeObserver(
@@ -274,5 +276,12 @@ final class Player: ObservableObject {
             Task { @MainActor [weak self] in self?.seek(to: position) }
             return .success
         }
+    }
+}
+
+extension Player {
+    func setVolume(_ value: Float) {
+        volume = value
+        avPlayer?.volume = value
     }
 }

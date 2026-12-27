@@ -57,126 +57,225 @@ struct FullPlayerView: View {
     @State private var scrubValue: Double = 0
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 20) {
-                if let song = player.currentSong {
+        ZStack {
+            background
+            if let song = player.currentSong {
+                VStack(spacing: 0) {
+                    grabber
                     if showLyrics {
                         lyricsView
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Rectangle())
-                            .onTapGesture { showLyrics = false }
                     } else {
-                        Button {
-                            showLyrics = true
-                        } label: {
-                            CoverImage(url: song.coverURL, size: 300, corner: 16)
-                                .shadow(color: .black.opacity(0.2), radius: 20, y: 8)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("点按查看歌词")
+                        Spacer(minLength: 12)
+                        CoverImage(url: song.coverURL, size: 320, corner: 12)
+                            .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                            .scaleEffect(player.isPlaying ? 1 : 0.86)
+                            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: player.isPlaying)
+                            .onTapGesture { showLyrics = true }
+                        Spacer(minLength: 12)
                     }
-                    VStack(spacing: 4) {
-                        Text(song.name)
-                            .font(.title3.weight(.bold))
-                            .lineLimit(1)
-                        Text(song.artists)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    VStack(spacing: 6) {
-                        Slider(
-                            value: Binding(
-                                get: { scrubbing ? scrubValue : player.currentTime },
-                                set: { scrubValue = $0 }
-                            ),
-                            in: 0...max(player.duration, 1),
-                            onEditingChanged: { editing in
-                                scrubbing = editing
-                                if !editing { player.seek(to: scrubValue) }
-                            }
-                        )
-                        HStack {
-                            Text(timeText(scrubbing ? scrubValue : player.currentTime))
-                            Spacer()
-                            Text(timeText(player.duration))
-                        }
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    }
-                    HStack(spacing: 28) {
-                        Button {
-                            player.cycleMode()
-                        } label: {
-                            Image(systemName: player.mode.icon)
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel(player.mode.rawValue)
-                        Button {
-                            player.previous()
-                        } label: {
-                            Image(systemName: "backward.fill")
-                                .font(.title2)
-                                .frame(width: 52, height: 52)
-                        }
-                        Button {
-                            player.togglePlay()
-                        } label: {
-                            if player.isLoading {
-                                ProgressView().frame(width: 64, height: 64)
-                            } else {
-                                Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                    .font(.system(size: 64))
-                                    .frame(width: 64, height: 64)
-                            }
-                        }
-                        Button {
-                            player.next()
-                        } label: {
-                            Image(systemName: "forward.fill")
-                                .font(.title2)
-                                .frame(width: 52, height: 52)
-                        }
-                        Button {
-                            showQueue = true
-                        } label: {
-                            Image(systemName: "list.bullet")
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("播放队列")
-                    }
-                    Text(player.mode.rawValue)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Button("重试这首") {
-                        player.retryCurrent()
-                    }
-                    .frame(minHeight: 44)
-                } else {
-                    StateView(icon: "music.note", title: "没有正在播放的歌曲",
-                              message: "去首页或搜索选一首歌。")
+                    titleRow(song)
+                    progressBar
+                    controls
+                    volumeBar
+                    bottomRow
                 }
-            }
-            .padding(24)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .frame(width: 44, height: 44)
-                    }
-                }
-                ToolbarItem(placement: .principal) {
-                    Text(showLyrics ? "歌词" : "正在播放")
-                        .font(.subheadline.weight(.medium))
-                }
-            }
-            .sheet(isPresented: $showQueue) {
-                QueueView()
+                .padding(.horizontal, 28)
+                .padding(.bottom, 12)
+            } else {
+                StateView(icon: "music.note", title: "没有正在播放的歌曲",
+                          message: "去首页或搜索选一首歌。")
             }
         }
+        .sheet(isPresented: $showQueue) {
+            QueueView()
+        }
+    }
+
+    // 封面模糊铺满背景，Apple Music 式
+    private var background: some View {
+        Group {
+            if let song = player.currentSong, let url = URL(string: song.coverURL), !song.coverURL.isEmpty {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Color(.systemBackground)
+                }
+                .blur(radius: 60)
+                .overlay(Color.black.opacity(0.25))
+            } else {
+                Color(.systemBackground)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private var grabber: some View {
+        Capsule()
+            .fill(.white.opacity(0.5))
+            .frame(width: 36, height: 5)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { dismiss() }
+    }
+
+    private func titleRow(_ song: Song) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.name)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(song.artists)
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(1)
+            }
+            Spacer()
+            Menu {
+                Button {
+                    player.retryCurrent()
+                } label: {
+                    Label("重试这首", systemImage: "arrow.clockwise")
+                }
+                Button {
+                    showLyrics.toggle()
+                } label: {
+                    Label(showLyrics ? "看封面" : "看歌词", systemImage: "quote.bubble")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(.white.opacity(0.18), in: Circle())
+            }
+            .frame(width: 44, height: 44)
+        }
+        .padding(.top, 8)
+    }
+
+    private var progressBar: some View {
+        VStack(spacing: 6) {
+            Slider(
+                value: Binding(
+                    get: { scrubbing ? scrubValue : player.currentTime },
+                    set: { scrubValue = $0 }
+                ),
+                in: 0...max(player.duration, 1),
+                onEditingChanged: { editing in
+                    scrubbing = editing
+                    if !editing { player.seek(to: scrubValue) }
+                }
+            )
+            .tint(.white.opacity(0.85))
+            HStack {
+                Text(timeText(scrubbing ? scrubValue : player.currentTime))
+                Spacer()
+                Text("-" + timeText(max(player.duration - (scrubbing ? scrubValue : player.currentTime), 0)))
+            }
+            .font(.caption)
+            .foregroundStyle(.white.opacity(0.65))
+            .monospacedDigit()
+        }
+        .padding(.top, 14)
+    }
+
+    private var controls: some View {
+        HStack {
+            Spacer()
+            Button {
+                player.previous()
+            } label: {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 34))
+                    .foregroundStyle(.white)
+                    .frame(width: 64, height: 64)
+            }
+            Spacer()
+            Button {
+                player.togglePlay()
+            } label: {
+                if player.isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .frame(width: 72, height: 72)
+                } else {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 52))
+                        .foregroundStyle(.white)
+                        .frame(width: 72, height: 72)
+                }
+            }
+            Spacer()
+            Button {
+                player.next()
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 34))
+                    .foregroundStyle(.white)
+                    .frame(width: 64, height: 64)
+            }
+            Spacer()
+        }
+        .padding(.top, 10)
+    }
+
+    private var volumeBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.fill")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.65))
+            Slider(
+                value: Binding(
+                    get: { Double(player.volume) },
+                    set: { player.setVolume(Float($0)) }
+                ),
+                in: 0...1
+            )
+            .tint(.white.opacity(0.85))
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.65))
+        }
+        .padding(.top, 16)
+    }
+
+    private var bottomRow: some View {
+        HStack {
+            Button {
+                showLyrics.toggle()
+            } label: {
+                Image(systemName: "quote.bubble")
+                    .font(.title3)
+                    .foregroundStyle(showLyrics ? .white : .white.opacity(0.65))
+                    .frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("歌词")
+            Spacer()
+            Button {
+                player.cycleMode()
+            } label: {
+                Image(systemName: player.mode.icon)
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(width: 48, height: 48)
+            }
+            .accessibilityLabel(player.mode.rawValue)
+            Spacer()
+            Button {
+                showQueue = true
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("播放队列")
+        }
+        .padding(.top, 8)
     }
 
     private var lyricsView: some View {
@@ -185,30 +284,24 @@ struct FullPlayerView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "text.quote")
                         .font(.title)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.65))
                     Text("这首歌没有歌词，或歌词还没加载出来。")
-                        .foregroundStyle(.secondary)
-                    Text("点按回到封面")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.65))
                 }
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 18) {
                             ForEach(player.lyrics) { line in
                                 Text(line.text)
-                                    .font(line.time <= player.currentTime &&
-                                          (nextLineTime(after: line) > player.currentTime)
-                                          ? .title3.weight(.bold) : .body)
-                                    .foregroundStyle(line.time <= player.currentTime ? .primary : .secondary)
-                                    .multilineTextAlignment(.center)
+                                    .font(.title3.weight(.bold))
+                                    .foregroundStyle(isCurrent(line) ? .white : .white.opacity(0.45))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .id(line.id)
                                     .onTapGesture { player.seek(to: line.time) }
                             }
                         }
                         .padding(.vertical, 40)
-                        .frame(maxWidth: .infinity)
                     }
                     .onChange(of: currentLyricID) { _, id in
                         if let id {
@@ -218,6 +311,10 @@ struct FullPlayerView: View {
                 }
             }
         }
+    }
+
+    private func isCurrent(_ line: LyricLine) -> Bool {
+        line.time <= player.currentTime && nextLineTime(after: line) > player.currentTime
     }
 
     private var currentLyricID: Double? {
