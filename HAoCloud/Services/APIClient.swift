@@ -37,28 +37,40 @@ final class APIClient: ObservableObject {
     }
 
     // 服务端要求 device 带 clientIp（缺了报 code 2511），取公网 IP 并缓存 10 分钟。
+    // 三个查询服务并行竞速，4 秒拿不到就用兜底值，不让测试连接长时间转圈。
     private func clientIP() async -> String {
         if !cachedClientIP.isEmpty, let until = clientIPValidUntil, until > Date() {
             return cachedClientIP
         }
-        for urlString in ["https://api.ipify.org?format=json", "https://api.ip.sb/jsonip", "https://ifconfig.me/ip"] {
-            guard let url = URL(string: urlString) else { continue }
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 5
-            guard let (data, _) = try? await URLSession.shared.data(for: req) else { continue }
-            let text = String(data: data, encoding: .utf8) ?? ""
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let ip = json["ip"] as? String, !ip.isEmpty {
-                cachedClientIP = ip
-                clientIPValidUntil = Date().addingTimeInterval(600)
-                return ip
+        let urls = ["https://api.ipify.org?format=json", "https://api.ip.sb/jsonip", "https://ifconfig.me/ip"]
+        let ip = await withTaskGroup(of: String?.self) { group -> String? in
+            for urlString in urls {
+                group.addTask {
+                    guard let url = URL(string: urlString) else { return nil }
+                    var req = URLRequest(url: url)
+                    req.timeoutInterval = 4
+                    guard let (data, _) = try? await URLSession.shared.data(for: req) else { return nil }
+                    if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let value = json["ip"] as? String, !value.isEmpty {
+                        return value
+                    }
+                    let text = (String(data: data, encoding: .utf8) ?? "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    return text.split(separator: ".").count == 4 ? text : nil
+                }
             }
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.split(separator: ".").count == 4 {
-                cachedClientIP = trimmed
-                clientIPValidUntil = Date().addingTimeInterval(600)
-                return trimmed
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
             }
+            return nil
+        }
+        if let ip {
+            cachedClientIP = ip
+            clientIPValidUntil = Date().addingTimeInterval(600)
+            return ip
         }
         return cachedClientIP.isEmpty ? "127.0.0.1" : cachedClientIP
     }
@@ -122,20 +134,33 @@ final class APIClient: ObservableObject {
     }
 
     static func parseTokenInfo(_ data: Any) -> TokenInfo? {
-        guard let dict = data as? [String: Any],
-              let tokenDict = dict["accessToken"] as? [String: Any],
-              let token = string(tokenDict["accessToken"]), !token.isEmpty else { return nil }
-        return TokenInfo(
-            accessToken: token,
-            refreshToken: string(tokenDict["refreshToken"]) ?? "",
-            expireTime: string(tokenDict["expireTime"]) ?? ""
-        )
+        // 返回结构实测与文档示例不完全一致，递归找带 accessToken 字符串的对象。
+        var dicts: [[String: Any]] = []
+        collectDicts(data, into: &dicts)
+        for dict in dicts {
+            if let token = string(dict["accessToken"]), !token.isEmpty {
+                return TokenInfo(
+                    accessToken: token,
+                    refreshToken: string(dict["refreshToken"]) ?? "",
+                    expireTime: string(dict["expireTime"]) ?? string(dict["expiresIn"]) ?? ""
+                )
+            }
+        }
+        return nil
+    }
+
+    // 解析失败时只报字段名结构（不含任何值），方便定位返回格式。
+    static func structureKeys(_ data: Any) -> String {
+        var dicts: [[String: Any]] = []
+        collectDicts(data, into: &dicts)
+        let keys = Set(dicts.flatMap { $0.keys }).sorted()
+        return keys.joined(separator: ",")
     }
 
     func anonymousLogin() async throws -> TokenInfo {
         let data = try await request(path: APIEndpoints.anonymousLogin, biz: ["clientId": credentials.appId], accessToken: "")
         guard let info = Self.parseTokenInfo(data) else {
-            throw APIError(message: "匿名登录没有返回 accessToken，凭证或签名可能有问题。")
+            throw APIError(message: "匿名登录返回里没找到 accessToken。返回字段：\(Self.structureKeys(data))")
         }
         anonymousToken = info.accessToken
         if let value = Double(info.expireTime), value > 0 {

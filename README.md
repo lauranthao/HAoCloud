@@ -61,6 +61,6 @@
 
 ## 打包
 
-GitHub Actions 手动触发 `.github/workflows/ios.yml`，在 macOS 上打未签名 IPA，产物名 `HAoCloud-0.1.0-build5.ipa`，与 Info.plist 的 0.1.0 / build 5 一致。未签名 IPA 需要自签后安装。
+GitHub Actions 手动触发 `.github/workflows/ios.yml`，在 macOS 上打未签名 IPA，产物名 `HAoCloud-0.1.0-build6.ipa`，与 Info.plist 的 0.1.0 / build 6 一致。未签名 IPA 需要自签后安装。
 
-版本：0.1.0 build 5，bundle id `com.haostudio.haocloud`。
+版本：0.1.0 build 6，bundle id `com.haostudio.haocloud`。
