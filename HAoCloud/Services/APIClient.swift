@@ -107,7 +107,7 @@ final class APIClient: ObservableObject {
     }
 
     func anonymousLogin() async throws -> TokenInfo {
-        let data = try await request(path: APIEndpoints.anonymousLogin, biz: [:], accessToken: "")
+        let data = try await request(path: APIEndpoints.anonymousLogin, biz: ["clientId": credentials.appId], accessToken: "")
         guard let info = Self.parseTokenInfo(data) else {
             throw APIError(message: "匿名登录没有返回 accessToken，凭证或签名可能有问题。")
         }
@@ -227,19 +227,23 @@ final class APIClient: ObservableObject {
     }
 
     func playURL(song: Song) async throws -> URL {
-        // level 取值未核实，先不传，拿官方默认档，不虚标音质。
-        let data = try await requestAnonymousOrUser(path: APIEndpoints.playURL, biz: [
-            "id": song.id
-        ])
-        if let dict = data as? [String: Any],
-           let urlString = Self.string(dict["url"]), !urlString.isEmpty,
-           let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true {
-            return url
+        // level 文档取值：standard/higher/exhigh/lossless/hires/jyeffect/sky/dolby/jymaster。
+        // 从无损往下试，哪个档返回地址就播哪个，不虚标音质。
+        var lastError: Error?
+        for level in ["lossless", "exhigh", "higher", "standard"] {
+            do {
+                let data = try await requestAnonymousOrUser(path: APIEndpoints.playURL, biz: [
+                    "id": song.id, "level": level
+                ])
+                if let urlString = Self.findFirstString(data, keys: ["url"]),
+                   let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true {
+                    return url
+                }
+            } catch {
+                lastError = error
+            }
         }
-        if let urlString = Self.findFirstString(data, keys: ["url"]),
-           let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true {
-            return url
-        }
+        if let lastError { throw lastError }
         throw APIError(message: "官方接口没有返回这首歌的播放地址，可能受版权或账号权益限制。")
     }
 
@@ -272,13 +276,13 @@ final class APIClient: ObservableObject {
         let token = try await ensureAnonymousToken()
         let data = try await request(
             path: APIEndpoints.qrCode,
-            biz: ["clientId": credentials.appId],
+            biz: ["type": 2, "expiredKey": "300"],
             accessToken: token
         )
         guard let dict = data as? [String: Any],
               let content = Self.string(dict["qrCodeUrl"]), !content.isEmpty,
-              let key = Self.string(dict["key"]), !key.isEmpty else {
-            throw APIError(message: "服务端没有返回二维码（qrCodeUrl/key），请稍后重试。")
+              let key = Self.string(dict["uniKey"]) ?? Self.string(dict["key"]), !key.isEmpty else {
+            throw APIError(message: "服务端没有返回二维码（qrCodeUrl/uniKey），请稍后重试。")
         }
         return QRSession(key: key, content: content, anonymousToken: token)
     }
