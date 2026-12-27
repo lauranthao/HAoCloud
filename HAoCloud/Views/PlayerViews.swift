@@ -107,7 +107,7 @@ struct FullPlayerView: View {
     // 封面模糊铺满背景，Apple Music 式
     private var background: some View {
         Group {
-            if let song = player.currentSong, let url = URL(string: song.coverURL), !song.coverURL.isEmpty {
+            if let song = player.currentSong, let url = URL(string: song.coverURL.hasPrefix("http://") ? "https://" + song.coverURL.dropFirst(7) : song.coverURL), !song.coverURL.isEmpty {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {

@@ -79,7 +79,7 @@ final class APIClient: ObservableObject {
 
     // accessToken 传 nil 用实名登录 token（没登录就不带）；
     // 传空字符串明确不带；传非空值用它覆盖（如匿名 token）。
-    func request(path: String, biz: [String: Any], accessToken: String? = nil) async throws -> Any {
+    func request(path: String, biz: [String: Any], accessToken: String? = nil, method: String = "POST") async throws -> Any {
         guard credentials.hasCredentials else {
             throw APIError(message: "还没有填写开放平台凭证，请先到设置里填写 AppID 和 PrivateKey。")
         }
@@ -97,13 +97,29 @@ final class APIClient: ObservableObject {
         }
         params["sign"] = try Signer.sign(params: params, privateKeyPEM: credentials.privateKey)
 
-        guard let url = URL(string: APIEndpoints.baseURL + path) else {
-            throw APIError(message: "请求地址生成失败。")
+        var req: URLRequest
+        if method == "GET" {
+            // 歌曲详情等接口官方 CLI 用 GET，POST 会被服务端以 HTTP 400 拒绝。
+            var components = URLComponents(string: APIEndpoints.baseURL + path)
+            components?.percentEncodedQuery = params.keys.sorted().map { key in
+                let value = params[key] ?? ""
+                let encoded = value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
+                return "\(key)=\(encoded)"
+            }.joined(separator: "&")
+            guard let url = components?.url else {
+                throw APIError(message: "请求地址生成失败。")
+            }
+            req = URLRequest(url: url)
+            req.httpMethod = "GET"
+        } else {
+            guard let url = URL(string: APIEndpoints.baseURL + path) else {
+                throw APIError(message: "请求地址生成失败。")
+            }
+            req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])
         }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])
         req.timeoutInterval = 20
         let data: Data
         let response: URLResponse
@@ -198,16 +214,16 @@ final class APIClient: ObservableObject {
 
     // 未登录时先自动匿名登录再请求；已登录用实名 token。
     // 匿名 token 失效（400/401/403）时刷新一次重试。
-    func requestAnonymousOrUser(path: String, biz: [String: Any]) async throws -> Any {
+    func requestAnonymousOrUser(path: String, biz: [String: Any], method: String = "POST") async throws -> Any {
         if credentials.isLoggedIn {
-            return try await request(path: path, biz: biz)
+            return try await request(path: path, biz: biz, method: method)
         }
         let token = try await ensureAnonymousToken()
         do {
-            return try await request(path: path, biz: biz, accessToken: token)
+            return try await request(path: path, biz: biz, accessToken: token, method: method)
         } catch let error as APIError where [400, 401, 403].contains(error.code ?? 0) {
             let fresh = try await ensureAnonymousToken(forceRefresh: true)
-            return try await request(path: path, biz: biz, accessToken: fresh)
+            return try await request(path: path, biz: biz, accessToken: fresh, method: method)
         }
     }
 
@@ -322,7 +338,7 @@ final class APIClient: ObservableObject {
             do {
                 let data = try await requestAnonymousOrUser(path: APIEndpoints.songDetail, biz: [
                     "songId": song.id, "withUrl": true, "bitrate": bitrate, "trialScene": "cli"
-                ])
+                ], method: "GET")
                 lastData = data
                 if let urlString = Self.findFirstString(data, keys: ["url", "playUrl", "audioUrl", "songUrl"]),
                    let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true {
@@ -338,7 +354,7 @@ final class APIClient: ObservableObject {
     }
 
     func lyric(song: Song) async throws -> [LyricLine] {
-        let data = try await requestAnonymousOrUser(path: APIEndpoints.lyric, biz: ["id": song.id])
+        let data = try await requestAnonymousOrUser(path: APIEndpoints.lyric, biz: ["id": song.id], method: "GET")
         // 优先原文歌词 lrc.lyric，翻译 tlyric 不当原文用。
         if let dict = data as? [String: Any],
            let lrc = dict["lrc"] as? [String: Any],
@@ -498,9 +514,30 @@ final class APIClient: ObservableObject {
         return playlists
     }
 
+
+    // 优先只解析顶层 records/list 数组，避免递归把嵌套的歌手/专辑对象也算成歌曲导致数量虚高。
+    static func topLevelItems(_ data: Any) -> [[String: Any]]? {
+        if let array = data as? [Any] {
+            let items = array.compactMap { $0 as? [String: Any] }
+            return items.isEmpty ? nil : items
+        }
+        if let dict = data as? [String: Any] {
+            for key in ["records", "list", "songs", "playlists", "albums", "data", "items", "result"] {
+                if let array = dict[key] as? [Any] {
+                    let items = array.compactMap { $0 as? [String: Any] }
+                    if !items.isEmpty { return items }
+                }
+                if let nested = dict[key] as? [String: Any], let items = topLevelItems(nested) {
+                    return items
+                }
+            }
+        }
+        return nil
+    }
+
     static func parseSongs(_ data: Any) -> [Song] {
-        var dicts: [[String: Any]] = []
-        collectDicts(data, into: &dicts)
+        var dicts = topLevelItems(data) ?? []
+        if dicts.isEmpty { collectDicts(data, into: &dicts) }
         var seen = Set<String>()
         var songs: [Song] = []
         for dict in dicts {
@@ -529,8 +566,8 @@ final class APIClient: ObservableObject {
     }
 
     static func parsePlaylists(_ data: Any) -> [Playlist] {
-        var dicts: [[String: Any]] = []
-        collectDicts(data, into: &dicts)
+        var dicts = topLevelItems(data) ?? []
+        if dicts.isEmpty { collectDicts(data, into: &dicts) }
         var seen = Set<String>()
         var result: [Playlist] = []
         for dict in dicts {
@@ -557,8 +594,8 @@ final class APIClient: ObservableObject {
     }
 
     static func parseAlbums(_ data: Any) -> [Album] {
-        var dicts: [[String: Any]] = []
-        collectDicts(data, into: &dicts)
+        var dicts = topLevelItems(data) ?? []
+        if dicts.isEmpty { collectDicts(data, into: &dicts) }
         var seen = Set<String>()
         var result: [Album] = []
         for dict in dicts {

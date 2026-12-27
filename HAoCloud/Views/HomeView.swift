@@ -169,8 +169,7 @@ struct HomeView: View {
         loading = true
         defer { loading = false }
         var errors: [String] = []
-        do { playlists = try await api.recommendPlaylists() }
-        catch { errors.append(error.localizedDescription) }
+        // 推荐歌单接口个人应用未授权（code 300），首页不调用，避免报错占屏。
         if credentials.isLoggedIn {
             do { daily = try await api.dailyRecommend() }
             catch { errors.append(error.localizedDescription) }

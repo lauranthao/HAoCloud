@@ -6,7 +6,7 @@ struct CoverImage: View {
     var corner: CGFloat = 8
 
     var body: some View {
-        AsyncImage(url: URL(string: url)) { phase in
+        AsyncImage(url: URL(string: url.hasPrefix("http://") ? "https://" + url.dropFirst(7) : url)) { phase in
             switch phase {
             case .success(let image):
                 image.resizable().scaledToFill()
