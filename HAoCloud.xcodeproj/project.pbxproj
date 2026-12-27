@@ -1,0 +1,203 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+/* Begin PBXBuildFile section */
+		ADA9CA488FEF6925F350BB46 /* HAoCloudApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53243AB1DB14E7B07E52A80 /* HAoCloudApp.swift */; };
+		A3B7D0312D9F779A3661E9F3 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD352704589E15EA527B4945 /* Models.swift */; };
+		0D8545AF13123DAD3F008D67 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B97E86E761BC820E937C27D /* KeychainStore.swift */; };
+		114412E8431A47EC3876963F /* APIEndpoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 907982995CD3AFEA30085D4B /* APIEndpoints.swift */; };
+		93124C0E2DFE045893AB346A /* Signer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B26E0CEB84AB1E9E26DEF24 /* Signer.swift */; };
+		A68ABC7CA94264817A0ACC36 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5663B809D907EE83A3C5883A /* APIClient.swift */; };
+		839BFDD00A8654C21767D571 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 924FA7CA4DAE04F76C022A5C /* Player.swift */; };
+		F31731A5AC90CB123AD8A1D7 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C7A4D08E21A3D756FA79E /* Components.swift */; };
+		CC508A7CD43D2A8A8C426F80 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 563EA5CA860BBD1E8F6D2314 /* HomeView.swift */; };
+		0F681BEE12281AC390B71ECD /* SearchLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 654E66AA1A515AC45E523146 /* SearchLibraryViews.swift */; };
+		744398A18A1A40AC8538E321 /* SettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF99CAD141430E5E5E3C2256 /* SettingsViews.swift */; };
+		B48BBA8D66B6188DAF356BD9 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36CC7DDDE771043B6979A59A /* PlayerViews.swift */; };
+		E81BD923770EFD27C37FD148 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 854BAF93AB8B5A2F9366B194 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+/* Begin PBXFileReference section */
+		E53243AB1DB14E7B07E52A80 /* HAoCloudApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAoCloudApp.swift; sourceTree = "<group>"; };
+		DD352704589E15EA527B4945 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		8B97E86E761BC820E937C27D /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		907982995CD3AFEA30085D4B /* APIEndpoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIEndpoints.swift; sourceTree = "<group>"; };
+		3B26E0CEB84AB1E9E26DEF24 /* Signer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Signer.swift; sourceTree = "<group>"; };
+		5663B809D907EE83A3C5883A /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		924FA7CA4DAE04F76C022A5C /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		F35C7A4D08E21A3D756FA79E /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		563EA5CA860BBD1E8F6D2314 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		654E66AA1A515AC45E523146 /* SearchLibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchLibraryViews.swift; sourceTree = "<group>"; };
+		EF99CAD141430E5E5E3C2256 /* SettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViews.swift; sourceTree = "<group>"; };
+		36CC7DDDE771043B6979A59A /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
+		854BAF93AB8B5A2F9366B194 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D8FA987CD63953BFE54CC343 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		724E18CDB9564D38212DCC23 /* HAoCloud.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HAoCloud.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+/* Begin PBXFrameworksBuildPhase section */
+		6BC9136C2E1B992EF374A2EA /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+/* Begin PBXGroup section */
+		3D8222E143ACB5B89604F597 /*  */ = {
+			isa = PBXGroup;
+			children = (
+				6CB77480E0F0214B7AC1764B /* HAoCloud */,
+				FCE477D1185A183028559B4D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6CB77480E0F0214B7AC1764B /* HAoCloud */ = {
+			isa = PBXGroup;
+			children = (
+				E53243AB1DB14E7B07E52A80 /* HAoCloudApp.swift */,
+				BDA0940AFB400B2D73EDE989 /* Models */,
+				356CD26186F71FDDA8D2AB4D /* Services */,
+				91B42EC8C07BA594F68CC4BF /* Views */,
+				854BAF93AB8B5A2F9366B194 /* Assets.xcassets */,
+				D8FA987CD63953BFE54CC343 /* Info.plist */,
+			);
+			path = HAoCloud;
+			sourceTree = "<group>";
+		};
+		BDA0940AFB400B2D73EDE989 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				DD352704589E15EA527B4945 /* Models.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		356CD26186F71FDDA8D2AB4D /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				8B97E86E761BC820E937C27D /* KeychainStore.swift */,
+				907982995CD3AFEA30085D4B /* APIEndpoints.swift */,
+				3B26E0CEB84AB1E9E26DEF24 /* Signer.swift */,
+				5663B809D907EE83A3C5883A /* APIClient.swift */,
+				924FA7CA4DAE04F76C022A5C /* Player.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		91B42EC8C07BA594F68CC4BF /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				F35C7A4D08E21A3D756FA79E /* Components.swift */,
+				563EA5CA860BBD1E8F6D2314 /* HomeView.swift */,
+				654E66AA1A515AC45E523146 /* SearchLibraryViews.swift */,
+				EF99CAD141430E5E5E3C2256 /* SettingsViews.swift */,
+				36CC7DDDE771043B6979A59A /* PlayerViews.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		FCE477D1185A183028559B4D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				724E18CDB9564D38212DCC23 /* HAoCloud.app */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* HAoCloud */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 05355964268DE9A7293B4FA9;
+			buildPhases = (
+				F680599402C0D80E245DE801 /* Sources */,
+				6BC9136C2E1B992EF374A2EA /* Frameworks */,
+				781C774F390DF12CD292A30B /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = HAoCloud;
+			productName = HAoCloud;
+			productReference = 724E18CDB9564D38212DCC23 /* HAoCloud.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = { 42AEFBAE01D2DFD981F7DA7D = { CreatedOnToolsVersion = 16.0; }; }; };
+			buildConfigurationList = 9F9DDA5E6CCF3ECDBD985A26;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = ( en, Base, );
+			mainGroup = 3D8222E143ACB5B89604F597;
+			productRefGroup = FCE477D1185A183028559B4D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = ( 42AEFBAE01D2DFD981F7DA7D /* HAoCloud */, );
+		};
+/* End PBXProject section */
+/* Begin PBXResourcesBuildPhase section */
+		781C774F390DF12CD292A30B /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( E81BD923770EFD27C37FD148 /* Assets.xcassets in Resources */, ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+/* Begin PBXSourcesBuildPhase section */
+		F680599402C0D80E245DE801 /* Sources */ = {
+			isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
+				ADA9CA488FEF6925F350BB46 /* HAoCloudApp.swift in Sources */,
+				A3B7D0312D9F779A3661E9F3 /* Models.swift in Sources */,
+				0D8545AF13123DAD3F008D67 /* KeychainStore.swift in Sources */,
+				114412E8431A47EC3876963F /* APIEndpoints.swift in Sources */,
+				93124C0E2DFE045893AB346A /* Signer.swift in Sources */,
+				A68ABC7CA94264817A0ACC36 /* APIClient.swift in Sources */,
+				839BFDD00A8654C21767D571 /* Player.swift in Sources */,
+				F31731A5AC90CB123AD8A1D7 /* Components.swift in Sources */,
+				CC508A7CD43D2A8A8C426F80 /* HomeView.swift in Sources */,
+				0F681BEE12281AC390B71ECD /* SearchLibraryViews.swift in Sources */,
+				744398A18A1A40AC8538E321 /* SettingsViews.swift in Sources */,
+				B48BBA8D66B6188DAF356BD9 /* PlayerViews.swift in Sources */,
+			); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+/* Begin XCBuildConfiguration section */
+		34C4193929ED6345A39CFEFC /* Debug */ = { isa = XCBuildConfiguration; buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Debug; };
+		5AB67FFA503C3D3FFD914471 /* Release */ = { isa = XCBuildConfiguration; buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Release; };
+		69576AE6B4960966802C3F1D /* Debug */ = { isa = XCBuildConfiguration; buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HAoCloud/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.haostudio.haocloud;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Debug; };
+		FC61ECD02D33FC20817A488C /* Release */ = { isa = XCBuildConfiguration; buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = HAoCloud/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.haostudio.haocloud;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Release; };
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+		9F9DDA5E6CCF3ECDBD985A26 = { isa = XCConfigurationList; buildConfigurations = ( 34C4193929ED6345A39CFEFC /* Debug */, 5AB67FFA503C3D3FFD914471 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		05355964268DE9A7293B4FA9 = { isa = XCConfigurationList; buildConfigurations = ( 69576AE6B4960966802C3F1D /* Debug */, FC61ECD02D33FC20817A488C /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}
