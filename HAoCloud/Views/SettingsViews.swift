@@ -232,17 +232,26 @@ struct QRLoginView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var credentials: Credentials
+    @EnvironmentObject var api: APIClient
+    @EnvironmentObject var store: LocalStore
     @State private var showLogin = false
+    @State private var profileName = ""
+    @State private var profileAvatar = ""
 
     var body: some View {
         NavigationStack {
             List {
                 Section("账号") {
                     if credentials.isLoggedIn {
-                        HStack {
-                            Image(systemName: "person.crop.circle.fill")
-                                .foregroundStyle(Color.accentColor)
-                            Text("网易云账号")
+                        HStack(spacing: 12) {
+                            if profileAvatar.isEmpty {
+                                Image(systemName: "person.crop.circle.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(Color.accentColor)
+                            } else {
+                                CoverImage(url: profileAvatar, size: 36, corner: 18)
+                            }
+                            Text(profileName.isEmpty ? "网易云账号" : profileName)
                             Spacer()
                             Text("已登录").foregroundStyle(.secondary)
                         }
@@ -287,6 +296,26 @@ struct SettingsView: View {
                         .frame(minHeight: 44)
                     }
                 }
+                Section("本地数据") {
+                    HStack {
+                        Text("最近播放")
+                        Spacer()
+                        Text("\(store.recentSongs.count) 首").foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                    HStack {
+                        Text("本地收藏")
+                        Spacer()
+                        Text("\(store.likedSongs.count) 首").foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                    Button(role: .destructive) {
+                        store.clearRecent()
+                        store.clearHistory()
+                    } label: {
+                        Text("清除最近播放和搜索历史").frame(minHeight: 44)
+                    }
+                }
                 Section("诊断") {
                     NavigationLink {
                         DiagnosticsView()
@@ -312,6 +341,17 @@ struct SettingsView: View {
             .navigationTitle("设置")
             .sheet(isPresented: $showLogin) {
                 QRLoginView()
+            }
+            .task(id: credentials.isLoggedIn) {
+                guard credentials.isLoggedIn else {
+                    profileName = ""
+                    profileAvatar = ""
+                    return
+                }
+                if let profile = try? await api.userProfile() {
+                    profileName = profile.nickname
+                    profileAvatar = profile.avatarURL
+                }
             }
         }
     }

@@ -157,3 +157,70 @@ struct AlbumRow: View {
         .contentShape(Rectangle())
     }
 }
+
+// 歌曲长按菜单：播放、下一首、入队、本地收藏。
+struct SongContextMenu: ViewModifier {
+    @EnvironmentObject var player: Player
+    @EnvironmentObject var store: LocalStore
+    let song: Song
+    let queueSongs: [Song]
+    let index: Int
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            Button {
+                if song.visible {
+                    player.play(songs: queueSongs, startAt: index)
+                } else {
+                    player.notice = "《\(song.name)》官方标记不可播。"
+                }
+            } label: {
+                Label("播放", systemImage: "play.fill")
+            }
+            Button {
+                player.playNext(song)
+            } label: {
+                Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            Button {
+                player.addToQueue(song)
+            } label: {
+                Label("加入播放队列", systemImage: "text.append")
+            }
+            Button {
+                store.toggleLiked(song)
+            } label: {
+                Label(store.isLiked(song) ? "取消本地收藏" : "本地收藏",
+                      systemImage: store.isLiked(song) ? "heart.slash" : "heart")
+            }
+        }
+    }
+}
+
+extension View {
+    func songContextMenu(song: Song, queueSongs: [Song], index: Int) -> some View {
+        modifier(SongContextMenu(song: song, queueSongs: queueSongs, index: index))
+    }
+}
+
+// 页面内错误条：有内容时也不藏错误，可重试。
+struct ErrorBanner: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("重试", action: retry)
+                .font(.footnote.weight(.medium))
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .padding(.horizontal, 12)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+    }
+}

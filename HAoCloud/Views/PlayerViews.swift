@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MiniPlayerView: View {
     @EnvironmentObject var player: Player
+    @EnvironmentObject var store: LocalStore
     @Binding var showFullPlayer: Bool
 
     var body: some View {
@@ -42,6 +43,16 @@ struct MiniPlayerView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(alignment: .bottom) {
+                GeometryReader { geo in
+                    let fraction = player.duration > 0 ? min(max(player.currentTime / player.duration, 0), 1) : 0
+                    Capsule()
+                        .fill(Color.accentColor)
+                        .frame(width: geo.size.width * fraction, height: 2)
+                }
+                .frame(height: 2)
+                .padding(.horizontal, 16)
+            }
             .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
             .padding(.horizontal, 12)
         }
@@ -50,6 +61,7 @@ struct MiniPlayerView: View {
 
 struct FullPlayerView: View {
     @EnvironmentObject var player: Player
+    @EnvironmentObject var store: LocalStore
     @Environment(\.dismiss) var dismiss
     @State private var showLyrics = false
     @State private var showQueue = false
@@ -144,6 +156,20 @@ struct FullPlayerView: View {
                     showLyrics.toggle()
                 } label: {
                     Label(showLyrics ? "看封面" : "看歌词", systemImage: "quote.bubble")
+                }
+                Button {
+                    store.toggleLiked(song)
+                } label: {
+                    Label(store.isLiked(song) ? "取消本地收藏" : "本地收藏",
+                          systemImage: store.isLiked(song) ? "heart.fill" : "heart")
+                }
+                Menu {
+                    Button("关闭") { player.setSleepTimer(minutes: nil) }
+                    Button("15 分钟后停止") { player.setSleepTimer(minutes: 15) }
+                    Button("30 分钟后停止") { player.setSleepTimer(minutes: 30) }
+                    Button("60 分钟后停止") { player.setSleepTimer(minutes: 60) }
+                } label: {
+                    Label(player.sleepMinutes.map { "睡眠定时（\($0) 分钟）" } ?? "睡眠定时", systemImage: "moon.zzz")
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -280,7 +306,13 @@ struct FullPlayerView: View {
 
     private var lyricsView: some View {
         Group {
-            if player.lyrics.isEmpty {
+            if player.lyricsLoading {
+                VStack(spacing: 12) {
+                    ProgressView().tint(.white)
+                    Text("正在加载歌词")
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+            } else if player.lyrics.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "text.quote")
                         .font(.title)
@@ -341,6 +373,10 @@ struct QueueView: View {
     var body: some View {
         NavigationStack {
             List {
+                if player.queue.isEmpty {
+                    StateView(icon: "music.note.list", title: "队列是空的",
+                              message: "去首页或搜索选一首歌播放。")
+                }
                 if player.skippedInvisibleCount > 0 {
                     Text("已跳过 \(player.skippedInvisibleCount) 首官方标记不可播的歌。")
                         .font(.footnote)
@@ -354,6 +390,19 @@ struct QueueView: View {
                         SongRow(song: song, isCurrent: index == player.currentIndex)
                     }
                     .buttonStyle(.plain)
+                    .songContextMenu(song: song, queueSongs: player.queue, index: index)
+                }
+                .onDelete { offsets in
+                    for offset in offsets.sorted(by: >) {
+                        player.removeFromQueue(at: offset)
+                    }
+                }
+                if player.queue.count > player.currentIndex + 1 {
+                    Button(role: .destructive) {
+                        player.clearUpcoming()
+                    } label: {
+                        Text("清除待播歌曲").frame(minHeight: 44)
+                    }
                 }
             }
             .listStyle(.plain)

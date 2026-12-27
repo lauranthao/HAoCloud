@@ -5,6 +5,7 @@ struct HAoCloudApp: App {
     @StateObject private var credentials: Credentials
     @StateObject private var api: APIClient
     @StateObject private var player: Player
+    @StateObject private var store = LocalStore()
 
     init() {
         let credentials = Credentials()
@@ -20,6 +21,7 @@ struct HAoCloudApp: App {
                 .environmentObject(credentials)
                 .environmentObject(api)
                 .environmentObject(player)
+                .environmentObject(store)
                 .tint(Color(red: 0.0, green: 0.62, blue: 0.62))
         }
     }
@@ -28,6 +30,7 @@ struct HAoCloudApp: App {
 struct ContentView: View {
     @EnvironmentObject var credentials: Credentials
     @EnvironmentObject var player: Player
+    @EnvironmentObject var store: LocalStore
     @State private var showFullPlayer = false
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
     @State private var showOnboarding = false
@@ -39,7 +42,7 @@ struct ContentView: View {
             SearchView()
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
             LibraryView()
-                .tabItem { Label("我的歌单", systemImage: "music.note.list") }
+                .tabItem { Label("资料库", systemImage: "square.stack.fill") }
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
         }
@@ -64,6 +67,7 @@ struct ContentView: View {
             Text(player.notice ?? "")
         }
         .onAppear {
+            player.store = store
             if !hasSeenOnboarding && !credentials.hasCredentials {
                 showOnboarding = true
             }

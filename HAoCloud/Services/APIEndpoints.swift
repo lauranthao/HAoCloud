@@ -34,4 +34,5 @@ enum APIEndpoints {
     // biz: songId（加密 id）、withUrl、bitrate（kbps）、trialScene。
     static let songDetail = "/openapi/music/basic/song/detail/get/v2"
     static let lyric = "/openapi/music/basic/song/lyric/get/v2" // biz: id（加密 id）
+    static let userProfile = "/openapi/music/basic/user/profile/get/v2" // 个人应用域名实测存在，biz 空，需实名 token
 }

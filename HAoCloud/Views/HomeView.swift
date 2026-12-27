@@ -4,6 +4,7 @@ struct HomeView: View {
     @EnvironmentObject var api: APIClient
     @EnvironmentObject var credentials: Credentials
     @EnvironmentObject var player: Player
+    @EnvironmentObject var store: LocalStore
     @State private var daily: [Song] = []
     @State private var playlists: [Playlist] = []
     @State private var loading = false
@@ -43,6 +44,17 @@ struct HomeView: View {
                             }
                             .padding(14)
                             .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        if let errorText {
+                            ErrorBanner(message: errorText) {
+                                Task { await load() }
+                            }
+                        }
+                        if !store.recentSongs.isEmpty {
+                            songSection(title: "最近播放", songs: store.recentSongs)
+                        }
+                        if !store.likedSongs.isEmpty {
+                            songSection(title: "本地收藏", songs: store.likedSongs)
                         }
                         if !playlists.isEmpty {
                             sectionTitle("推荐歌单")
@@ -89,11 +101,12 @@ struct HomeView: View {
                                         SongRow(song: song, isCurrent: player.currentSong?.id == song.id)
                                     }
                                     .buttonStyle(.plain)
+                                    .songContextMenu(song: song, queueSongs: daily, index: index)
                                     Divider().padding(.leading, 64)
                                 }
                             }
                         }
-                        if daily.isEmpty && playlists.isEmpty && !loading {
+                        if daily.isEmpty && playlists.isEmpty && store.recentSongs.isEmpty && store.likedSongs.isEmpty && !loading {
                             StateView(icon: "music.note.list", title: "暂时没有推荐内容",
                                       message: "登录后下拉刷新，或先去搜索听歌。", actionTitle: "刷新") {
                                 Task { await load() }
@@ -111,6 +124,39 @@ struct HomeView: View {
             }
             .refreshable { await load() }
             .task { await load() }
+        }
+    }
+
+    @ViewBuilder
+    private func songSection(title: String, songs: [Song]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                sectionTitle(title)
+                Spacer()
+                Button {
+                    player.play(songs: songs, startAt: 0)
+                } label: {
+                    Label("播放全部", systemImage: "play.fill")
+                        .font(.subheadline.weight(.medium))
+                }
+                .frame(minHeight: 44)
+            }
+            LazyVStack(spacing: 0) {
+                ForEach(Array(songs.prefix(10).enumerated()), id: \.element.id) { index, song in
+                    Button {
+                        if song.visible {
+                            player.play(songs: songs, startAt: index)
+                        } else {
+                            player.notice = "《\(song.name)》官方标记不可播。"
+                        }
+                    } label: {
+                        SongRow(song: song, isCurrent: player.currentSong?.id == song.id)
+                    }
+                    .buttonStyle(.plain)
+                    .songContextMenu(song: song, queueSongs: songs, index: index)
+                    Divider().padding(.leading, 64)
+                }
+            }
         }
     }
 
@@ -165,6 +211,20 @@ struct PlaylistDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(songs.filter(\.visible).isEmpty)
+                Button {
+                    player.mode = .shuffle
+                    player.play(songs: songs.shuffled(), startAt: 0)
+                } label: {
+                    Label("随机播放", systemImage: "shuffle")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .disabled(songs.filter(\.visible).isEmpty)
+                if !playlist.description.isEmpty {
+                    Text(playlist.description)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             if loading {
                 HStack { Spacer(); ProgressView(); Spacer() }
@@ -175,7 +235,9 @@ struct PlaylistDetailView: View {
                 }
             } else if songs.isEmpty {
                 StateView(icon: "music.note.list", title: "没有歌曲",
-                          message: "官方接口没有返回这个歌单的歌曲。")
+                          message: "官方接口没有返回这个歌单的歌曲。", actionTitle: "重试") {
+                    Task { await load() }
+                }
             } else {
                 ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                     Button {
@@ -188,12 +250,14 @@ struct PlaylistDetailView: View {
                         SongRow(song: song, isCurrent: player.currentSong?.id == song.id)
                     }
                     .buttonStyle(.plain)
+                    .songContextMenu(song: song, queueSongs: songs, index: index)
                 }
             }
         }
         .listStyle(.plain)
         .navigationTitle("歌单")
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: player.currentSong == nil ? 0 : 76) }
         .task { await load() }
     }
 
@@ -236,6 +300,15 @@ struct AlbumDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(songs.filter(\.visible).isEmpty)
+                Button {
+                    player.mode = .shuffle
+                    player.play(songs: songs.shuffled(), startAt: 0)
+                } label: {
+                    Label("随机播放", systemImage: "shuffle")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .disabled(songs.filter(\.visible).isEmpty)
             }
             if loading {
                 HStack { Spacer(); ProgressView(); Spacer() }
@@ -246,7 +319,9 @@ struct AlbumDetailView: View {
                 }
             } else if songs.isEmpty {
                 StateView(icon: "music.note.list", title: "没有歌曲",
-                          message: "官方接口没有返回这张专辑的歌曲。")
+                          message: "官方接口没有返回这张专辑的歌曲。", actionTitle: "重试") {
+                    Task { await load() }
+                }
             } else {
                 ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                     Button {
@@ -259,12 +334,14 @@ struct AlbumDetailView: View {
                         SongRow(song: song, isCurrent: player.currentSong?.id == song.id)
                     }
                     .buttonStyle(.plain)
+                    .songContextMenu(song: song, queueSongs: songs, index: index)
                 }
             }
         }
         .listStyle(.plain)
         .navigationTitle("专辑")
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: player.currentSong == nil ? 0 : 76) }
         .task { await load() }
     }
 

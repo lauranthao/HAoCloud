@@ -105,7 +105,13 @@ final class APIClient: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])
         req.timeoutInterval = 20
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: req)
+        } catch let error as URLError {
+            throw APIError(message: "网络连接失败（\(error.code.rawValue)），检查网络后重试。")
+        }
         let http = response as? HTTPURLResponse
         guard let json = try? JSONSerialization.jsonObject(with: data) else {
             let body = String(data: data, encoding: .utf8) ?? ""
@@ -117,6 +123,12 @@ final class APIClient: ObservableObject {
                 let msg = Self.string(dict["message"]) ?? Self.string(dict["msg"]) ?? "未知错误"
                 if [-444, -445, -446].contains(code) {
                     throw APIError(message: "调用太频繁或今日额度已用完（个人应用约 5000 次/天），稍后再试。服务端信息（code \(code)）：\(msg)", code: code)
+                }
+                if code == 404 {
+                    throw APIError(message: "官方个人应用暂未开放这个接口（code 404）：\(msg)", code: code)
+                }
+                if [401, 403].contains(code) {
+                    throw APIError(message: "登录状态已失效，请重新扫码登录（code \(code)）：\(msg)", code: code)
                 }
                 throw APIError(message: "服务端返回错误（code \(code)）：\(msg)", code: code)
             }
@@ -264,6 +276,26 @@ final class APIClient: ObservableObject {
             "id": album.id, "limit": 100, "offset": 0
         ])
         return try Self.requireSongs(data, what: "专辑歌曲")
+    }
+
+    struct UserProfile {
+        let nickname: String
+        let avatarURL: String
+    }
+
+    func userProfile() async throws -> UserProfile {
+        try requireLogin()
+        let data = try await request(path: APIEndpoints.userProfile, biz: [:])
+        var dicts: [[String: Any]] = []
+        Self.collectDicts(data, into: &dicts)
+        for dict in dicts {
+            if let name = Self.string(dict["nickname"]) ?? Self.string(dict["nickName"]) ?? Self.string(dict["name"]),
+               !name.isEmpty {
+                let avatar = Self.string(dict["avatarUrl"]) ?? Self.string(dict["avatar"]) ?? Self.coverText(dict)
+                return UserProfile(nickname: name, avatarURL: avatar)
+            }
+        }
+        throw APIError(message: "用户信息没有解析到昵称。返回字段：\(Self.structureKeys(data))")
     }
 
     func myPlaylists() async throws -> [Playlist] {
@@ -614,6 +646,16 @@ extension APIClient {
         await check("推荐歌单") { "返回 \(try await self.recommendPlaylists().count) 个" }
         await check("每日推荐") { "返回 \(try await self.dailyRecommend().count) 首" }
         await check("我的歌单") { "返回 \(try await self.myPlaylists().count) 个" }
+        await check("用户信息") { "昵称 \(try await self.userProfile().nickname)" }
+        await check("播放地址与歌词") {
+            let songs = try await self.searchSongs(keyword: "周杰伦")
+            guard let song = songs.first(where: { $0.visible }) ?? songs.first else {
+                return "搜索无歌曲可测"
+            }
+            _ = try await self.playURL(song: song)
+            let lines = try await self.lyric(song: song)
+            return "《\(song.name)》地址已返回，歌词 \(lines.count) 行"
+        }
         return results
     }
 }

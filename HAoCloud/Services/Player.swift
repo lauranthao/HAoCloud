@@ -16,6 +16,11 @@ final class Player: ObservableObject {
     @Published var notice: String?
     @Published var skippedInvisibleCount = 0
     @Published var volume: Float = 1
+    @Published var lyricsLoading = false
+    @Published var sleepMinutes: Int? = nil
+    weak var store: LocalStore?
+    private var consecutiveFailures = 0
+    private var sleepTask: Task<Void, Never>?
 
     private let api: APIClient
     private var avPlayer: AVPlayer?
@@ -77,13 +82,23 @@ final class Player: ObservableObject {
             do {
                 let url = try await api.playURL(song: song)
                 if Task.isCancelled { return }
+                consecutiveFailures = 0
+                store?.recordPlayed(song)
                 startPlayback(url: url, song: song, autoplay: autoplay)
+                lyricsLoading = true
                 lyrics = (try? await api.lyric(song: song)) ?? []
+                lyricsLoading = false
             } catch {
                 if Task.isCancelled { return }
                 isLoading = false
                 isPlaying = false
-                notice = "《\(song.name)》播放失败：\(error.localizedDescription)"
+                consecutiveFailures += 1
+                if queue.count > 1 && consecutiveFailures < queue.count {
+                    notice = "《\(song.name)》播放失败，已自动跳到下一首。原因：\(error.localizedDescription)"
+                    next()
+                } else {
+                    notice = "《\(song.name)》播放失败：\(error.localizedDescription)"
+                }
             }
         }
     }
@@ -283,5 +298,70 @@ extension Player {
     func setVolume(_ value: Float) {
         volume = value
         avPlayer?.volume = value
+    }
+}
+
+extension Player {
+    // 下一首播放：插到当前歌曲后面；没在播就直接播。
+    func playNext(_ song: Song) {
+        guard song.visible else {
+            notice = "《\(song.name)》官方标记不可播。"
+            return
+        }
+        guard currentSong != nil else {
+            play(songs: [song], startAt: 0)
+            return
+        }
+        if queue.indices.contains(currentIndex), queue[currentIndex].id == song.id { return }
+        if let existing = queue.firstIndex(where: { $0.id == song.id }) {
+            queue.remove(at: existing)
+            if existing < currentIndex { currentIndex -= 1 }
+        }
+        let insertAt = min(currentIndex + 1, queue.count)
+        queue.insert(song, at: insertAt)
+        notice = "已加入下一首播放"
+    }
+
+    func addToQueue(_ song: Song) {
+        guard song.visible else {
+            notice = "《\(song.name)》官方标记不可播。"
+            return
+        }
+        guard currentSong != nil else {
+            play(songs: [song], startAt: 0)
+            return
+        }
+        if !queue.contains(where: { $0.id == song.id }) {
+            queue.append(song)
+        }
+        notice = "已加入播放队列"
+    }
+
+    func removeFromQueue(at index: Int) {
+        guard queue.indices.contains(index), index != currentIndex else { return }
+        queue.remove(at: index)
+        if index < currentIndex { currentIndex -= 1 }
+    }
+
+    func clearUpcoming() {
+        guard queue.indices.contains(currentIndex) else { return }
+        queue = Array(queue[...currentIndex])
+    }
+
+    func setSleepTimer(minutes: Int?) {
+        sleepTask?.cancel()
+        sleepMinutes = minutes
+        guard let minutes else { return }
+        notice = "\(minutes) 分钟后停止播放"
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(minutes) * 60_000_000_000)
+            if Task.isCancelled { return }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if isPlaying { togglePlay() }
+                sleepMinutes = nil
+                notice = "睡眠定时已停止播放"
+            }
+        }
     }
 }
