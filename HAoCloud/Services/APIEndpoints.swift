@@ -5,7 +5,7 @@ import Foundation
 // 2026-12-27 逐页对文档标题原文核对：匿名登录、二维码、搜索歌单/专辑、歌单歌曲、我的歌单路径此前写错，已改。
 // 用户基本信息、刷新 token 两接口确切路径未记录，不在此编造。
 enum APIEndpoints {
-    static let baseURL = "https://openapi.music.163.com"
+    static let baseURL = "https://openncm.music.163.com" // 个人应用走 openncm 域名（官方 CLI 同款）
 
     // 登录
     static let anonymousLogin = "/openapi/music/basic/oauth2/login/anonymous" // 文档原文，biz: clientId=appId

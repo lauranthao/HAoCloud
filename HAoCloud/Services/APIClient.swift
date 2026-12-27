@@ -17,20 +17,17 @@ final class APIClient: ObservableObject {
     // device 取值隔离在一处：个人应用专属取值文档未写，先填 iOS 合理值，
     // 待实测；服务端若报 device 相关错误，只改这里。
     private var deviceJSON: String {
-        var systemInfo = utsname()
-        uname(&systemInfo)
-        let model = withUnsafePointer(to: &systemInfo.machine) {
-            $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
-        }
+        // 个人应用的 device 约定（官方 CLI 同款取值）：os/channel/brand 均为 ncmcli，
+        // deviceType 为 openapi。填 iOS/Apple 等自创值服务端报 code 400 公共参数校验失败。
         let device: [String: Any] = [
-            "deviceType": "phone",
-            "os": "iOS",
+            "deviceType": "openapi",
+            "os": "ncmcli",
             "osVer": UIDevice.current.systemVersion,
             "appVer": "0.1.0",
-            "model": model.isEmpty ? UIDevice.current.model : model,
-            "brand": "Apple",
-            "channel": "hao",
-            "deviceId": UIDevice.current.identifierForVendor?.uuidString ?? "unknown"
+            "model": "iOS_arm64_cli",
+            "brand": "ncmcli",
+            "channel": "ncmcli",
+            "deviceId": "ncmcli_" + (UIDevice.current.identifierForVendor?.uuidString.replacingOccurrences(of: "-", with: "").lowercased() ?? "unknown")
         ]
         let data = (try? JSONSerialization.data(withJSONObject: device, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(data: data, encoding: .utf8) ?? "{}"
@@ -58,14 +55,13 @@ final class APIClient: ObservableObject {
         }
         params["sign"] = try Signer.sign(params: params, privateKeyPEM: credentials.privateKey)
 
-        var components = URLComponents(string: APIEndpoints.baseURL + path)
-        components?.queryItems = params.keys.sorted().map {
-            URLQueryItem(name: $0, value: params[$0])
-        }
-        guard let url = components?.url else {
+        guard let url = URL(string: APIEndpoints.baseURL + path) else {
             throw APIError(message: "请求地址生成失败。")
         }
         var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])
         req.timeoutInterval = 20
         let (data, response) = try await URLSession.shared.data(for: req)
         let http = response as? HTTPURLResponse
