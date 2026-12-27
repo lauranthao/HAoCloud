@@ -220,46 +220,50 @@ final class APIClient: ObservableObject {
         let data = try await requestAnonymousOrUser(path: APIEndpoints.searchSong, biz: [
             "keyword": keyword, "limit": 30, "offset": 0
         ])
-        return Self.parseSongs(data)
+        return try Self.requireSongs(data, what: "搜索歌曲")
     }
 
     func searchPlaylists(keyword: String) async throws -> [Playlist] {
         let data = try await requestAnonymousOrUser(path: APIEndpoints.searchPlaylist, biz: [
             "keyword": keyword, "limit": 30, "offset": 0
         ])
-        return Self.parsePlaylists(data)
+        return try Self.requirePlaylists(data, what: "搜索歌单")
     }
 
     func searchAlbums(keyword: String) async throws -> [Album] {
         let data = try await requestAnonymousOrUser(path: APIEndpoints.searchAlbum, biz: [
             "keyword": keyword, "limit": 30, "offset": 0
         ])
-        return Self.parseAlbums(data)
+        let albums = Self.parseAlbums(data)
+        if albums.isEmpty {
+            throw APIError(message: "搜索专辑没有解析到结果。返回字段：\(Self.structureKeys(data))")
+        }
+        return albums
     }
 
     func dailyRecommend() async throws -> [Song] {
         try requireLogin()
         let data = try await request(path: APIEndpoints.dailyRecommend, biz: ["limit": 30])
-        return Self.parseSongs(data)
+        return try Self.requireSongs(data, what: "每日推荐")
     }
 
     func recommendPlaylists() async throws -> [Playlist] {
         let data = try await requestAnonymousOrUser(path: APIEndpoints.recommendPlaylist, biz: ["limit": 20])
-        return Self.parsePlaylists(data)
+        return try Self.requirePlaylists(data, what: "推荐歌单")
     }
 
     func playlistSongs(_ playlist: Playlist) async throws -> [Song] {
         let data = try await requestAnonymousOrUser(path: APIEndpoints.playlistSongs, biz: [
-            "id": playlist.id, "limit": 200, "offset": 0
+            "id": playlist.id, "limit": 100, "offset": 0
         ])
-        return Self.parseSongs(data)
+        return try Self.requireSongs(data, what: "歌单歌曲")
     }
 
     func albumSongs(_ album: Album) async throws -> [Song] {
         let data = try await requestAnonymousOrUser(path: APIEndpoints.albumSongs, biz: [
-            "id": album.id, "limit": 200, "offset": 0
+            "id": album.id, "limit": 100, "offset": 0
         ])
-        return Self.parseSongs(data)
+        return try Self.requireSongs(data, what: "专辑歌曲")
     }
 
     func myPlaylists() async throws -> [Playlist] {
@@ -278,15 +282,17 @@ final class APIClient: ObservableObject {
     }
 
     func playURL(song: Song) async throws -> URL {
-        // level 文档取值：standard/higher/exhigh/lossless/hires/jyeffect/sky/dolby/jymaster。
-        // 从无损往下试，哪个档返回地址就播哪个，不虚标音质。
+        // 播放地址走歌曲详情接口带 withUrl，songId 传加密 id；
+        // 码率从 320kbps 往下试，哪个档返回地址就播哪个，不虚标音质。
         var lastError: Error?
-        for level in ["lossless", "exhigh", "higher", "standard"] {
+        var lastData: Any?
+        for bitrate in [320, 192, 128] {
             do {
-                let data = try await requestAnonymousOrUser(path: APIEndpoints.playURL, biz: [
-                    "id": song.id, "level": level
+                let data = try await requestAnonymousOrUser(path: APIEndpoints.songDetail, biz: [
+                    "songId": song.id, "withUrl": true, "bitrate": bitrate, "trialScene": "cli"
                 ])
-                if let urlString = Self.findFirstString(data, keys: ["url"]),
+                lastData = data
+                if let urlString = Self.findFirstString(data, keys: ["url", "playUrl", "audioUrl", "songUrl"]),
                    let url = URL(string: urlString), url.scheme?.hasPrefix("http") == true {
                     return url
                 }
@@ -295,7 +301,8 @@ final class APIClient: ObservableObject {
             }
         }
         if let lastError { throw lastError }
-        throw APIError(message: "官方接口没有返回这首歌的播放地址，可能受版权或账号权益限制。")
+        let fields = lastData.map { Self.structureKeys($0) } ?? ""
+        throw APIError(message: "官方接口没有返回这首歌的播放地址，可能受版权或账号权益限制。返回字段：\(fields)")
     }
 
     func lyric(song: Song) async throws -> [LyricLine] {
@@ -306,7 +313,7 @@ final class APIClient: ObservableObject {
            let text = Self.string(lrc["lyric"]), !text.isEmpty {
             return Self.parseLRC(text)
         }
-        guard let text = Self.findFirstString(data, keys: ["lyric"]) else {
+        guard let text = Self.findFirstString(data, keys: ["lyric", "lrc", "lyricText"]) else {
             return []
         }
         return Self.parseLRC(text)
@@ -416,7 +423,7 @@ final class APIClient: ObservableObject {
     }
 
     static func artistText(_ dict: [String: Any]) -> String {
-        for key in ["artists", "ar", "artistList", "singers"] {
+        for key in ["artists", "ar", "artistList", "singers", "artistNames"] {
             if let array = dict[key] as? [Any] {
                 let names = array.compactMap { item -> String? in
                     if let d = item as? [String: Any] { return string(d["name"]) }
@@ -428,11 +435,11 @@ final class APIClient: ObservableObject {
         if let artist = dict["artist"] as? [String: Any], let name = string(artist["name"]) {
             return name
         }
-        return string(dict["artistName"]) ?? string(dict["singer"]) ?? ""
+        return string(dict["artistName"]) ?? string(dict["singer"]) ?? string(dict["artists"]) ?? string(dict["artist"]) ?? ""
     }
 
     static func coverText(_ dict: [String: Any]) -> String {
-        for key in ["picUrl", "coverImgUrl", "coverUrl", "albumPicUrl", "imageUrl", "cover"] {
+        for key in ["picUrl", "coverImgUrl", "coverUrl", "albumPicUrl", "imageUrl", "cover", "pic", "albumCover"] {
             if let s = string(dict[key]), s.hasPrefix("http") { return s }
         }
         if let album = dict["album"] as? [String: Any] ?? dict["al"] as? [String: Any] {
@@ -441,6 +448,22 @@ final class APIClient: ObservableObject {
             }
         }
         return ""
+    }
+
+    static func requireSongs(_ data: Any, what: String) throws -> [Song] {
+        let songs = parseSongs(data)
+        if songs.isEmpty {
+            throw APIError(message: "\(what)没有解析到歌曲。返回字段：\(structureKeys(data))")
+        }
+        return songs
+    }
+
+    static func requirePlaylists(_ data: Any, what: String) throws -> [Playlist] {
+        let playlists = parsePlaylists(data)
+        if playlists.isEmpty {
+            throw APIError(message: "\(what)没有解析到歌单。返回字段：\(structureKeys(data))")
+        }
+        return playlists
     }
 
     static func parseSongs(_ data: Any) -> [Song] {
@@ -455,7 +478,7 @@ final class APIClient: ObservableObject {
             // 歌曲对象应带歌手或专辑或时长，避免把歌单/专辑对象误认成歌曲。
             let artists = artistText(dict)
             let albumDict = dict["album"] as? [String: Any] ?? dict["al"] as? [String: Any]
-            let duration = int(dict["duration"] ?? dict["dt"] ?? dict["durationMs"])
+            let duration = int(dict["duration"] ?? dict["dt"] ?? dict["durationMs"] ?? dict["playTime"] ?? dict["length"])
             guard !artists.isEmpty || albumDict != nil || duration > 0 else { continue }
             guard !encrypted.isEmpty || !original.isEmpty else { continue }
             let visible = boolValue(dict["visible"]) ?? true
@@ -483,7 +506,7 @@ final class APIClient: ObservableObject {
             guard let name = string(dict["name"]) ?? string(dict["playlistName"]) ?? string(dict["title"]),
                   !name.isEmpty else { continue }
             let (encrypted, original) = encryptedAndOriginal(dict)
-            let count = int(dict["trackCount"] ?? dict["songCount"] ?? dict["count"])
+            let count = int(dict["trackCount"] ?? dict["songCount"] ?? dict["count"] ?? dict["total"] ?? dict["musicCount"])
             let cover = coverText(dict)
             guard count > 0 || !cover.isEmpty else { continue }
             // 带歌手字段的是歌曲，不是歌单。
@@ -494,7 +517,7 @@ final class APIClient: ObservableObject {
                 name: name,
                 coverURL: cover,
                 trackCount: count,
-                creator: (dict["creator"] as? [String: Any]).flatMap { string($0["nickname"]) } ?? "",
+                creator: (dict["creator"] as? [String: Any]).flatMap { string($0["nickname"]) ?? string($0["name"]) } ?? string(dict["creatorName"]) ?? "",
                 description: string(dict["description"]) ?? string(dict["desc"]) ?? ""
             )
             guard !playlist.id.isEmpty else { continue }
@@ -513,7 +536,7 @@ final class APIClient: ObservableObject {
                   !name.isEmpty else { continue }
             let (encrypted, original) = encryptedAndOriginal(dict)
             let artists = artistText(dict)
-            let count = int(dict["size"] ?? dict["trackCount"] ?? dict["songCount"])
+            let count = int(dict["size"] ?? dict["trackCount"] ?? dict["songCount"] ?? dict["total"] ?? dict["musicCount"])
             guard !artists.isEmpty, count > 0 || !coverText(dict).isEmpty else { continue }
             // 带时长的多半是歌曲。
             guard int(dict["duration"] ?? dict["dt"]) == 0 else { continue }

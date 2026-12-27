@@ -19,17 +19,19 @@ enum APIEndpoints {
 
     // 推荐
     static let dailyRecommend = "/openapi/music/basic/recommend/songlist/get/v2" // 已核实，biz: limit（必填，最大 40）
-    static let recommendPlaylist = "/openapi/music/basic/recommend/playlist/get" // 已核实，biz: limit
+    static let recommendPlaylist = "/openapi/music/basic/recommend/playlist/get/v2" // 个人应用域名实测存在，biz: limit
 
     // 歌单与专辑
-    static let playlistDetail = "/openapi/music/basic/playlist/detail/get" // 已核实，biz: id
+    static let playlistDetail = "/openapi/music/basic/playlist/detail/get/v2" // 无 v2 版在个人应用域名 404，biz: id
     static let playlistSongs = "/openapi/music/basic/playlist/song/list/get/v2" // 已核实，biz: id、limit、offset
-    static let albumDetail = "/openapi/music/basic/album/detail/get" // 已核实，biz: id
-    static let albumSongs = "/openapi/music/basic/album/song/list/get" // 文档原文，biz: id、limit、offset
-    static let myCreatedPlaylists = "/openapi/music/basic/user/playlist/create/get" // 已核实，biz: limit、offset
-    static let myCollectedPlaylists = "/openapi/music/basic/user/playlist/collect/get" // 已核实，biz: limit、offset
+    static let albumDetail = "/openapi/music/basic/album/detail/get/v2" // 无 v2 版在个人应用域名 404，biz: id
+    static let albumSongs = "/openapi/music/basic/album/song/list/get/v2" // 无 v2 版在个人应用域名 404，biz: id、limit、offset
+    static let myCreatedPlaylists = "/openapi/music/basic/user/playlist/create/get" // 文档路径，个人应用域名实测 404，待服务端开放或换路径，biz: limit、offset
+    static let myCollectedPlaylists = "/openapi/music/basic/user/playlist/collect/get" // 文档路径，个人应用域名实测 404，待服务端开放或换路径，biz: limit、offset
 
     // 播放与歌词
-    static let playURL = "/openapi/music/basic/song/url/get" // 文档原文，biz: id、level
-    static let lyric = "/openapi/music/basic/song/lyric/get" // 已核实，biz: id
+    // song/url/get 在个人应用域名 404；实际取播放地址走歌曲详情带 withUrl，
+    // biz: songId（加密 id）、withUrl、bitrate（kbps）、trialScene。
+    static let songDetail = "/openapi/music/basic/song/detail/get/v2"
+    static let lyric = "/openapi/music/basic/song/lyric/get/v2" // biz: id（加密 id）
 }
