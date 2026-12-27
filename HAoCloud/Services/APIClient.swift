@@ -9,6 +9,8 @@ final class APIClient: ObservableObject {
     let credentials: Credentials
     private var anonymousToken = ""
     private var anonymousTokenValidUntil: Date?
+    private var cachedClientIP = ""
+    private var clientIPValidUntil: Date?
 
     init(credentials: Credentials) {
         self.credentials = credentials
@@ -16,7 +18,7 @@ final class APIClient: ObservableObject {
 
     // device 取值隔离在一处：个人应用专属取值文档未写，先填 iOS 合理值，
     // 待实测；服务端若报 device 相关错误，只改这里。
-    private var deviceJSON: String {
+    private func deviceJSON() async -> String {
         // 个人应用的 device 约定（官方 CLI 同款取值）：os/channel/brand 均为 ncmcli，
         // deviceType 为 openapi。填 iOS/Apple 等自创值服务端报 code 400 公共参数校验失败。
         let device: [String: Any] = [
@@ -27,10 +29,38 @@ final class APIClient: ObservableObject {
             "model": "iOS_arm64_cli",
             "brand": "ncmcli",
             "channel": "ncmcli",
-            "deviceId": "ncmcli_" + (UIDevice.current.identifierForVendor?.uuidString.replacingOccurrences(of: "-", with: "").lowercased() ?? "unknown")
+            "deviceId": "ncmcli_" + (UIDevice.current.identifierForVendor?.uuidString.replacingOccurrences(of: "-", with: "").lowercased() ?? "unknown"),
+            "clientIp": await clientIP()
         ]
         let data = (try? JSONSerialization.data(withJSONObject: device, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
+    // 服务端要求 device 带 clientIp（缺了报 code 2511），取公网 IP 并缓存 10 分钟。
+    private func clientIP() async -> String {
+        if !cachedClientIP.isEmpty, let until = clientIPValidUntil, until > Date() {
+            return cachedClientIP
+        }
+        for urlString in ["https://api.ipify.org?format=json", "https://api.ip.sb/jsonip", "https://ifconfig.me/ip"] {
+            guard let url = URL(string: urlString) else { continue }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 5
+            guard let (data, _) = try? await URLSession.shared.data(for: req) else { continue }
+            let text = String(data: data, encoding: .utf8) ?? ""
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let ip = json["ip"] as? String, !ip.isEmpty {
+                cachedClientIP = ip
+                clientIPValidUntil = Date().addingTimeInterval(600)
+                return ip
+            }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.split(separator: ".").count == 4 {
+                cachedClientIP = trimmed
+                clientIPValidUntil = Date().addingTimeInterval(600)
+                return trimmed
+            }
+        }
+        return cachedClientIP.isEmpty ? "127.0.0.1" : cachedClientIP
     }
 
     // MARK: - 基础请求
@@ -46,7 +76,7 @@ final class APIClient: ObservableObject {
             "appId": credentials.appId,
             "signType": "RSA_SHA256",
             "timestamp": String(Int64(Date().timeIntervalSince1970 * 1000)),
-            "device": deviceJSON,
+            "device": await deviceJSON(),
             "bizContent": String(data: bizData, encoding: .utf8) ?? "{}"
         ]
         let token = accessToken ?? (credentials.isLoggedIn ? credentials.accessToken : "")
